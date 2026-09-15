@@ -20,10 +20,10 @@ def test_mock_capture_and_compose(tmp_path: Path) -> None:
         (config.output_width, config.output_height),
         config.output_dpi,
         config.jpeg_quality,
-        config.layout,
+        config.layouts,
         tmp_path / "missing-frame.png",
     )
-    result = composer.compose(originals, session.result_path)
+    result = composer.compose(originals, session.result_path, "grid_2x2")
 
     assert all(path.is_file() for path in originals)
     assert result.is_file()

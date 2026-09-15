@@ -1,5 +1,5 @@
 {
-  "countdown_start": 8,
+  "countdown_seconds": 8,
   "countdown_interval_ms": 1000,
   "photo_count": 4,
   "output_width": 1200,
@@ -9,20 +9,45 @@
   "session_directory": "sessions",
   "logs_directory": "logs",
   "frame_path": "assets/frame.png",
-  "mock_camera": true,
+  "camera_mode": "mock",
+  "printer_mode": "mock",
   "mock_capture_delay_ms": 150,
+  "mock_print_delay_ms": 700,
   "mock_source_directory": "test_images",
   "kiosk_fullscreen": false,
-  "layout": {
-    "background_color": "#ffffff",
-    "photo_slots": [
-      [90, 70, 1020, 360],
-      [90, 450, 1020, 360],
-      [90, 830, 1020, 360],
-      [90, 1210, 1020, 360]
-    ],
-    "footer_text": "DSM PHOTO BOOTH",
-    "footer_y": 1670,
-    "footer_color": "#202020"
+  "default_layout_id": "grid_2x2",
+  "layouts": {
+    "grid_2x2": {
+      "display_name": "2×2 4컷",
+      "background_color": "#ffffff",
+      "copy_width": 600,
+      "copy_offsets": [[0, 0], [600, 0]],
+      "photo_slots": [
+        [25, 70, 265, 600],
+        [310, 70, 265, 600],
+        [25, 695, 265, 600],
+        [310, 695, 265, 600]
+      ],
+      "footer_text": "DSM PHOTO BOOTH",
+      "footer_y": 1510,
+      "footer_font_size": 34,
+      "footer_color": "#202020"
+    },
+    "vertical_strip": {
+      "display_name": "세로 4컷",
+      "background_color": "#ffffff",
+      "copy_width": 600,
+      "copy_offsets": [[0, 0], [600, 0]],
+      "photo_slots": [
+        [40, 50, 520, 345],
+        [40, 415, 520, 345],
+        [40, 780, 520, 345],
+        [40, 1145, 520, 345]
+      ],
+      "footer_text": "DSM PHOTO BOOTH",
+      "footer_y": 1610,
+      "footer_font_size": 34,
+      "footer_color": "#202020"
+    }
   }
 }

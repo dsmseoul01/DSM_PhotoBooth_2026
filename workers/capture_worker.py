@@ -24,12 +24,14 @@ class CaptureWorker(QObject):
         camera: CameraController,
         composer: PhotoComposer,
         session: PhotoSession,
+        layout_id: str,
     ) -> None:
         super().__init__()
         self.config = config
         self.camera = camera
         self.composer = composer
         self.session = session
+        self.layout_id = layout_id
         self._cancelled = False
         self._logger = logging.getLogger("dsm_photo_booth")
 
@@ -37,12 +39,16 @@ class CaptureWorker(QObject):
     def run(self) -> None:
         captured = []
         try:
-            self._logger.info("촬영 시작: session=%s", self.session.session_id)
+            self._logger.info(
+                "촬영 시작: session=%s, layout=%s",
+                self.session.session_id,
+                self.layout_id,
+            )
             if not self.camera.is_connected():
                 self.camera.connect()
 
             for photo_number in range(1, self.config.photo_count + 1):
-                for remaining in range(self.config.countdown_start, -1, -1):
+                for remaining in range(self.config.countdown_seconds, -1, -1):
                     if self._cancelled:
                         raise InterruptedError("촬영이 취소되었습니다.")
                     self.countdown_changed.emit(
@@ -56,7 +62,9 @@ class CaptureWorker(QObject):
                 captured.append(self.camera.capture(target))
                 self.photo_saved.emit(photo_number, str(target))
 
-            result = self.composer.compose(captured, self.session.result_path)
+            result = self.composer.compose(
+                captured, self.session.result_path, self.layout_id
+            )
             self.completed.emit(str(result))
         except InterruptedError:
             self._logger.warning("촬영 흐름 취소: session=%s", self.session.session_id)

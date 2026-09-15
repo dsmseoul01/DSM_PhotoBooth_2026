@@ -9,7 +9,7 @@ from typing import Any
 @dataclass(frozen=True)
 class AppConfig:
     project_root: Path
-    countdown_start: int
+    countdown_seconds: int
     countdown_interval_ms: int
     photo_count: int
     output_width: int
@@ -19,11 +19,35 @@ class AppConfig:
     session_directory: Path
     logs_directory: Path
     frame_path: Path
-    mock_camera: bool
+    camera_mode: str
+    printer_mode: str
     mock_capture_delay_ms: int
+    mock_print_delay_ms: int
     mock_source_directory: Path
     kiosk_fullscreen: bool
-    layout: dict[str, Any]
+    default_layout_id: str
+    layouts: dict[str, dict[str, Any]]
+
+    @property
+    def countdown_start(self) -> int:
+        """Compatibility alias for the first prototype."""
+        return self.countdown_seconds
+
+    @property
+    def mock_camera(self) -> bool:
+        """Compatibility alias for the first prototype."""
+        return self.camera_mode == "mock"
+
+    @property
+    def layout(self) -> dict[str, Any]:
+        """Compatibility alias returning the configured default layout."""
+        return self.layout_for(self.default_layout_id)
+
+    def layout_for(self, layout_id: str) -> dict[str, Any]:
+        try:
+            return self.layouts[layout_id]
+        except KeyError as exc:
+            raise ValueError(f"지원하지 않는 레이아웃입니다: {layout_id}") from exc
 
 
 def _resolve(root: Path, value: str) -> Path:
@@ -36,20 +60,45 @@ def load_config(path: Path, project_root: Path | None = None) -> AppConfig:
     with path.open("r", encoding="utf-8") as config_file:
         data = json.load(config_file)
 
-    countdown = int(data.get("countdown_start", 8))
+    countdown = int(data.get("countdown_seconds", data.get("countdown_start", 8)))
     photo_count = int(data.get("photo_count", 4))
     width = int(data.get("output_width", 1200))
     height = int(data.get("output_height", 1800))
     if countdown < 0:
-        raise ValueError("countdown_start는 0 이상이어야 합니다.")
+        raise ValueError("countdown_seconds는 0 이상이어야 합니다.")
     if photo_count < 1:
         raise ValueError("photo_count는 1 이상이어야 합니다.")
     if width < 1 or height < 1:
         raise ValueError("출력 크기는 1px 이상이어야 합니다.")
 
+    camera_mode = str(
+        data.get("camera_mode", "mock" if data.get("mock_camera", True) else "real")
+    ).lower()
+    printer_mode = str(
+        data.get("printer_mode", "mock" if data.get("mock_printer", True) else "real")
+    ).lower()
+    if camera_mode not in {"mock", "real"}:
+        raise ValueError("camera_mode는 mock 또는 real이어야 합니다.")
+    if printer_mode not in {"mock", "real"}:
+        raise ValueError("printer_mode는 mock 또는 real이어야 합니다.")
+
+    layouts = data.get("layouts")
+    if not layouts:
+        legacy_layout = dict(data.get("layout", {}))
+        layouts = {"vertical_strip": legacy_layout}
+    layouts = {str(key): dict(value) for key, value in dict(layouts).items()}
+    default_layout_id = str(data.get("default_layout_id", next(iter(layouts), "")))
+    if default_layout_id not in layouts:
+        raise ValueError("default_layout_id가 layouts에 존재하지 않습니다.")
+    for layout_id, layout in layouts.items():
+        if len(layout.get("photo_slots", [])) != photo_count:
+            raise ValueError(
+                f"{layout_id}의 photo_slots 개수는 photo_count와 같아야 합니다."
+            )
+
     return AppConfig(
         project_root=root,
-        countdown_start=countdown,
+        countdown_seconds=countdown,
         countdown_interval_ms=max(1, int(data.get("countdown_interval_ms", 1000))),
         photo_count=photo_count,
         output_width=width,
@@ -59,9 +108,12 @@ def load_config(path: Path, project_root: Path | None = None) -> AppConfig:
         session_directory=_resolve(root, data.get("session_directory", "sessions")),
         logs_directory=_resolve(root, data.get("logs_directory", "logs")),
         frame_path=_resolve(root, data.get("frame_path", "assets/frame.png")),
-        mock_camera=bool(data.get("mock_camera", True)),
+        camera_mode=camera_mode,
+        printer_mode=printer_mode,
         mock_capture_delay_ms=max(0, int(data.get("mock_capture_delay_ms", 150))),
+        mock_print_delay_ms=max(0, int(data.get("mock_print_delay_ms", 700))),
         mock_source_directory=_resolve(root, data.get("mock_source_directory", "test_images")),
         kiosk_fullscreen=bool(data.get("kiosk_fullscreen", False)),
-        layout=dict(data.get("layout", {})),
+        default_layout_id=default_layout_id,
+        layouts=layouts,
     )

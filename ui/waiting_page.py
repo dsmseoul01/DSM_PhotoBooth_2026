@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 
 class WaitingPage(QWidget):
@@ -29,6 +29,8 @@ class WaitingPage(QWidget):
         self.start_button.clicked.connect(self.start_requested)
         self.camera_status = QLabel()
         self.camera_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.printer_status = QLabel()
+        self.printer_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.error_label = QLabel()
         self.error_label.setObjectName("error")
         self.error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -39,7 +41,10 @@ class WaitingPage(QWidget):
         layout.addWidget(preview, 1)
         layout.addWidget(self.error_label)
         layout.addWidget(self.start_button)
-        layout.addWidget(self.camera_status)
+        statuses = QHBoxLayout()
+        statuses.addWidget(self.camera_status)
+        statuses.addWidget(self.printer_status)
+        layout.addLayout(statuses)
 
     def set_camera_status(self, connected: bool, mock: bool = False) -> None:
         suffix = " (개발 모드)" if mock else ""
@@ -50,6 +55,15 @@ class WaitingPage(QWidget):
         self.camera_status.style().unpolish(self.camera_status)
         self.camera_status.style().polish(self.camera_status)
         self.start_button.setEnabled(connected)
+
+    def set_printer_status(self, connected: bool, mock: bool = False) -> None:
+        suffix = " (개발 모드)" if mock else ""
+        self.printer_status.setText(
+            f"프린터  ● {'연결됨' if connected else '연결 안 됨'}{suffix}"
+        )
+        self.printer_status.setObjectName("statusOk" if connected else "statusBad")
+        self.printer_status.style().unpolish(self.printer_status)
+        self.printer_status.style().polish(self.printer_status)
 
     def show_error(self, message: str) -> None:
         self.error_label.setText(message)
