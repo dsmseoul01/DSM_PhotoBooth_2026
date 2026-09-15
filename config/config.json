@@ -1,0 +1,28 @@
+{
+  "countdown_start": 8,
+  "countdown_interval_ms": 1000,
+  "photo_count": 4,
+  "output_width": 1200,
+  "output_height": 1800,
+  "output_dpi": 300,
+  "jpeg_quality": 95,
+  "session_directory": "sessions",
+  "logs_directory": "logs",
+  "frame_path": "assets/frame.png",
+  "mock_camera": true,
+  "mock_capture_delay_ms": 150,
+  "mock_source_directory": "test_images",
+  "kiosk_fullscreen": false,
+  "layout": {
+    "background_color": "#ffffff",
+    "photo_slots": [
+      [90, 70, 1020, 360],
+      [90, 450, 1020, 360],
+      [90, 830, 1020, 360],
+      [90, 1210, 1020, 360]
+    ],
+    "footer_text": "DSM PHOTO BOOTH",
+    "footer_y": 1670,
+    "footer_color": "#202020"
+  }
+}

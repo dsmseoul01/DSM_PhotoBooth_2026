@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.test-venv/
+venv/
+.pytest_cache/
+.coverage
+build/
+dist/
+*.spec
+# Runtime data: keep every event-day log and photo session out of Git.
+logs/
+sessions/*
+!sessions/.gitkeep
