@@ -12,7 +12,8 @@ QLabel#title {
 }
 QLabel#subtitle { font-size: 22px; color: #b9c0ce; }
 QLabel#sideCountdown { font-size: 128px; font-weight: 900; color: #ffd166; }
-QLabel#sideProgress { font-size: 29px; font-weight: 800; color: #f7f7f8; }
+QLabel#progressCaption { font-size: 15px; color: #8f99aa; }
+QLabel#sideProgress { font-size: 34px; font-weight: 800; color: #f7f7f8; }
 QLabel#preview {
     background: #080b10;
     border: 2px solid #31394a;

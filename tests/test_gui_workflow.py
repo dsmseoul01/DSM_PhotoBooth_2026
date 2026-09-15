@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core.config import load_config  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402
+from ui.shooting_page import ShootingPage  # noqa: E402
 
 
 def wait_until(
@@ -65,6 +66,9 @@ def test_full_gui_capture_and_mock_print_flow(
     assert len(results) == 1
     assert window._thread is None
     assert not window.result_page._pixmap.isNull()
+    assert window.result_page._pixmap.width() == 1200
+    assert window.result_page._pixmap.height() == 1800
+    assert window.result_page._result_path == results[0]
     assert str(tmp_path) not in window.result_page.status_label.text()
     assert layout_id == window._selected_layout_id
 
@@ -82,6 +86,18 @@ def test_full_gui_capture_and_mock_print_flow(
     assert window._print_thread is None
     assert window._printer.print_count == 1
     window.close()
+
+
+def test_shooting_page_labels_capture_progress() -> None:
+    app = QApplication.instance() or QApplication([])
+    page = ShootingPage()
+
+    page.update_countdown(5, 2, 4)
+    app.processEvents()
+
+    assert page.progress_caption.text() == "촬영 횟수"
+    assert page.progress.text() == "2 / 4"
+    assert page.countdown.text() == "5"
 
 
 def test_retake_creates_a_new_session(tmp_path: Path) -> None:

@@ -14,6 +14,7 @@ class ResultPage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self._pixmap = QPixmap()
+        self._result_path: Path | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(80, 30, 80, 40)
         layout.setSpacing(18)
@@ -50,6 +51,7 @@ class ResultPage(QWidget):
 
     def set_result(self, path: Path, layout_name: str) -> None:
         pixmap = QPixmap(str(path))
+        self._result_path = path
         self._pixmap = pixmap
         self.status_label.setText(
             f"사진이 안전하게 저장되었습니다  ·  {layout_name}"
