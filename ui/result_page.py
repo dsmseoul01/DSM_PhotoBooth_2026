@@ -106,9 +106,7 @@ class ResultPage(QWidget):
         pixmap = QPixmap(str(path))
         self._result_path = path
         self._pixmap = pixmap
-        self.status_label.setText(
-            f"사진이 안전하게 저장되었습니다  ·  {layout_name}"
-        )
+        self.status_label.setText("사진이 안전하게 저장되었습니다")
         self.print_status.clear()
         self.delivery_status.clear()
         self.selected_print_copies = 1

@@ -125,7 +125,10 @@ def test_full_gui_capture_and_mock_print_flow(
     assert window.result_page._pixmap.width() == 1200
     assert window.result_page._pixmap.height() == 1800
     assert window.result_page._result_path == results[0]
-    assert str(tmp_path) not in window.result_page.status_label.text()
+    assert (
+        window.result_page.status_label.text()
+        == "사진이 안전하게 저장되었습니다"
+    )
     assert layout_id == window._selected_layout_id
     assert window._selected_frame_id == "retreat"
 
