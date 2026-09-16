@@ -26,13 +26,17 @@ def test_operator_settings_are_saved_and_loaded_atomically(tmp_path: Path) -> No
 
 @pytest.mark.parametrize(
     "values",
-    [(2, 4, 1), (11, 4, 1), (5, 3, 1), (5, 9, 1), (5, 4, 0), (5, 4, 6)],
+    [(2, 4, 1), (11, 4, 1), (5, 3, 1), (5, 9, 1), (5, 4, 0), (5, 4, 9)],
 )
 def test_operator_settings_reject_out_of_range_values(
     values: tuple[int, int, int]
 ) -> None:
     with pytest.raises(ValueError):
         OperatorSettings(*values)
+
+
+def test_operator_settings_allow_eight_print_copies() -> None:
+    assert OperatorSettings(8, 4, 8).max_print_copies == 8
 
 
 def test_saved_operator_settings_are_loaded_on_next_start(tmp_path: Path) -> None:

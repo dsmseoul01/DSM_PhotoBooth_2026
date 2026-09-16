@@ -18,8 +18,8 @@ class OperatorSettings:
             raise ValueError("카운트다운은 3~10초 사이여야 합니다.")
         if not 4 <= self.capture_count <= 8:
             raise ValueError("촬영 장수는 4~8장 사이여야 합니다.")
-        if not 1 <= self.max_print_copies <= 5:
-            raise ValueError("최대 인쇄 매수는 1~5장 사이여야 합니다.")
+        if not 1 <= self.max_print_copies <= 8:
+            raise ValueError("최대 인쇄 매수는 1~8장 사이여야 합니다.")
 
 
 class OperatorSettingsStore:

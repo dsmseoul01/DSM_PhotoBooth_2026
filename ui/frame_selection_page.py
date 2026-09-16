@@ -132,7 +132,7 @@ class FrameSelectionPage(QWidget):
         title = QLabel("프레임을 선택해 주세요")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle = QLabel("원하는 사진 배치를 선택한 뒤 촬영을 시작합니다")
+        subtitle = QLabel("사진 배치를 선택한 뒤 실제 프레임 디자인을 고릅니다")
         subtitle.setObjectName("subtitle")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -154,7 +154,7 @@ class FrameSelectionPage(QWidget):
         back_button = QPushButton("뒤로")
         back_button.setObjectName("secondary")
         back_button.clicked.connect(self.back_requested)
-        self.capture_button = QPushButton("이 프레임으로 촬영")
+        self.capture_button = QPushButton("다음: 디자인 선택")
         self.capture_button.clicked.connect(self._request_capture)
         buttons.addWidget(back_button, 1)
         buttons.addWidget(self.capture_button, 2)

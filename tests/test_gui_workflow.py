@@ -48,6 +48,23 @@ def fast_config(tmp_path: Path):
     )
 
 
+def select_photos_and_finish(
+    app: QApplication,
+    window: MainWindow,
+    order: tuple[int, int, int, int] = (0, 1, 2, 3),
+) -> None:
+    wait_until(app, lambda: window.stack.currentWidget() is window.photo_selection_page)
+    page = window.photo_selection_page
+    for index in order:
+        page.select_index(index)
+    assert page.model is not None
+    assert page.model.selected_indices == order
+    assert not page._preview_pixmap.isNull()
+    assert page.confirm_button.isEnabled()
+    page.confirm_button.click()
+    wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
+
+
 @pytest.mark.parametrize("layout_id", ["grid_2x2", "vertical_strip"])
 def test_full_gui_capture_and_mock_print_flow(
     tmp_path: Path, layout_id: str
@@ -65,7 +82,12 @@ def test_full_gui_capture_and_mock_print_flow(
     window.frame_selection_page.select_layout(layout_id)
     assert window.frame_selection_page.cards[layout_id].property("cardSelected")
     window.frame_selection_page.capture_button.click()
-    wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
+    app.processEvents()
+    assert window.stack.currentWidget() is window.frame_design_page
+    assert len(window.frame_design_page.cards) == 4
+    window.frame_design_page.select_frame("retreat")
+    window.frame_design_page.capture_button.click()
+    select_photos_and_finish(app, window)
 
     results = list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(results) == 1
@@ -76,6 +98,7 @@ def test_full_gui_capture_and_mock_print_flow(
     assert window.result_page._result_path == results[0]
     assert str(tmp_path) not in window.result_page.status_label.text()
     assert layout_id == window._selected_layout_id
+    assert window._selected_frame_id == "retreat"
 
     window.result_page.increase_copies()
     window.result_page.increase_copies()
@@ -112,16 +135,19 @@ def test_shooting_page_labels_capture_progress() -> None:
 def test_print_copy_controls_respect_minimum_and_admin_maximum() -> None:
     app = QApplication.instance() or QApplication([])
     page = ResultPage()
-    page.set_max_print_copies(3)
+    page.set_max_print_copies(8)
 
     page.decrease_copies()
     assert page.selected_print_copies == 1
     for _ in range(5):
         page.increase_copies()
-    assert page.selected_print_copies == 3
+    assert page.selected_print_copies == 6
+    page.increase_copies()
+    page.increase_copies()
+    assert page.selected_print_copies == 8
     assert not page.plus_button.isEnabled()
     page.decrease_copies()
-    assert page.selected_print_copies == 2
+    assert page.selected_print_copies == 7
     app.processEvents()
 
 
@@ -133,19 +159,19 @@ def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
     assert not window.open_admin_with_pin("wrong")
     assert window.open_admin_with_pin(config.admin_pin)
     assert window.stack.currentWidget() is window.admin_page
-    window.admin_page.set_values(6, 7, 4)
+    window.admin_page.set_values(6, 7, 8)
     window.admin_page._save()
     app.processEvents()
 
     assert window.stack.currentWidget() is window.waiting_page
     assert window.config.countdown_seconds == 6
     assert window.config.capture_count == 7
-    assert window.config.max_print_copies == 4
-    assert window.result_page.max_print_copies == 4
+    assert window.config.max_print_copies == 8
+    assert window.result_page.max_print_copies == 8
     saved = OperatorSettingsStore(config.operator_settings_path).load(
         OperatorSettings(8, 4, 1)
     )
-    assert saved == OperatorSettings(6, 7, 4)
+    assert saved == OperatorSettings(6, 7, 8)
     window.close()
 
 
@@ -184,20 +210,36 @@ def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> No
     window.close()
 
 
+def test_four_captures_always_require_order_selection(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(fast_config(tmp_path))
+
+    window.start_capture("grid_2x2", "basic_2")
+    wait_until(
+        app, lambda: window.stack.currentWidget() is window.photo_selection_page
+    )
+    assert len(window.photo_selection_page.cards) == 4
+    select_photos_and_finish(app, window, (2, 0, 3, 1))
+
+    assert list((tmp_path / "sessions").glob("*/result.jpg"))
+    assert len(list((tmp_path / "sessions").glob("*/original_*.jpg"))) == 4
+    window.close()
+
+
 def test_retake_creates_a_new_session(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow(fast_config(tmp_path))
 
     window.show_frame_selection()
     window.start_capture("grid_2x2")
-    wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
+    select_photos_and_finish(app, window)
     first_result = window._current_result_path
 
     window.result_page.retake_button.click()
     app.processEvents()
     assert window.stack.currentWidget() is window.frame_selection_page
     window.start_capture("vertical_strip")
-    wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
+    select_photos_and_finish(app, window)
 
     results = list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(results) == 2
@@ -220,3 +262,19 @@ def test_close_stops_active_capture_thread(tmp_path: Path) -> None:
     app.processEvents()
 
     assert not thread.isRunning()
+
+
+def test_capture_home_safely_cancels_and_returns_to_waiting(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = replace(
+        fast_config(tmp_path), countdown_seconds=20, countdown_interval_ms=50
+    )
+    window = MainWindow(config)
+    window.start_capture("grid_2x2")
+
+    assert window.cancel_capture_and_return_home()
+    wait_until(app, lambda: window._thread is None)
+
+    assert window.stack.currentWidget() is window.waiting_page
+    assert not window._return_home_after_capture
+    window.close()

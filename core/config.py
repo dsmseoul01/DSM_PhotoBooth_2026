@@ -55,6 +55,23 @@ class AppConfig:
         except KeyError as exc:
             raise ValueError(f"지원하지 않는 레이아웃입니다: {layout_id}") from exc
 
+    def frames_for(self, layout_id: str) -> list[dict[str, Any]]:
+        return list(self.layout_for(layout_id).get("frames", []))
+
+    def default_frame_id_for(self, layout_id: str) -> str:
+        layout = self.layout_for(layout_id)
+        frames = self.frames_for(layout_id)
+        default_id = str(layout.get("default_frame_id", ""))
+        if frames and default_id not in {str(frame["id"]) for frame in frames}:
+            raise ValueError(f"{layout_id}의 기본 프레임을 찾을 수 없습니다.")
+        return default_id
+
+    def frame_for(self, layout_id: str, frame_id: str) -> dict[str, Any]:
+        for frame in self.frames_for(layout_id):
+            if str(frame.get("id")) == frame_id:
+                return frame
+        raise ValueError(f"지원하지 않는 프레임입니다: {layout_id}/{frame_id}")
+
 
 def _resolve(root: Path, value: str) -> Path:
     path = Path(value)
@@ -110,6 +127,22 @@ def load_config(
             raise ValueError(
                 f"{layout_id}의 photo_slots 개수는 photo_count와 같아야 합니다."
             )
+        normalized_frames: list[dict[str, Any]] = []
+        frame_ids: set[str] = set()
+        for raw_frame in layout.get("frames", []):
+            frame = dict(raw_frame)
+            frame_id = str(frame.get("id", "")).strip()
+            if not frame_id or frame_id in frame_ids:
+                raise ValueError(f"{layout_id}의 frame id가 없거나 중복되었습니다.")
+            frame_ids.add(frame_id)
+            frame["id"] = frame_id
+            frame["display_name"] = str(frame.get("display_name", frame_id))
+            frame["path"] = _resolve(root, str(frame.get("path", "")))
+            normalized_frames.append(frame)
+        layout["frames"] = normalized_frames
+        default_frame_id = str(layout.get("default_frame_id", ""))
+        if normalized_frames and default_frame_id not in frame_ids:
+            raise ValueError(f"{layout_id}의 default_frame_id가 frames에 없습니다.")
 
     operator_settings_path = _resolve(
         root, data.get("operator_settings_path", "config/operator_settings.json")

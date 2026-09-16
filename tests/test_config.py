@@ -21,6 +21,27 @@ def test_default_project_config_loads() -> None:
     assert config.printer_mode == "mock"
     assert config.default_layout_id == "grid_2x2"
     assert set(config.layouts) == {"grid_2x2", "vertical_strip"}
+    assert config.layout_for("grid_2x2")["photo_slots"] == [
+        [52, 82, 530, 730],
+        [626, 82, 530, 730],
+        [52, 851, 530, 730],
+        [626, 851, 530, 730],
+    ]
+    assert config.layout_for("vertical_strip")["photo_slots"] == [
+        [48, 73, 505, 360],
+        [48, 460, 505, 360],
+        [48, 847, 505, 360],
+        [48, 1234, 505, 360],
+    ]
+    for layout_id in config.layouts:
+        frames = config.frames_for(layout_id)
+        assert [frame["id"] for frame in frames] == [
+            "basic_1",
+            "basic_2",
+            "retreat",
+            "shepherd",
+        ]
+        assert all(frame["path"].is_file() for frame in frames)
 
 
 def test_legacy_countdown_camera_and_layout_keys_still_load(tmp_path: Path) -> None:

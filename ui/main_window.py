@@ -2,11 +2,18 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Slot
-from PySide6.QtGui import QCloseEvent, QKeyEvent
-from PySide6.QtWidgets import QInputDialog, QLineEdit, QMainWindow, QStackedWidget
+from PySide6.QtGui import QCloseEvent, QKeyEvent, QPixmap
+from PySide6.QtWidgets import (
+    QInputDialog,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QStackedWidget,
+)
 
 from camera.base import CameraController
 from camera.mock_controller import MockCameraController
@@ -17,6 +24,7 @@ from photo.composer import PhotoComposer
 from printer.base import PrinterController
 from printer.mock_controller import MockPrinterController
 from ui.admin_page import AdminPage
+from ui.frame_design_page import FrameDesignPage
 from ui.frame_selection_page import FrameSelectionPage
 from ui.photo_selection_page import PhotoSelectionPage
 from ui.result_page import ResultPage
@@ -50,7 +58,11 @@ class MainWindow(QMainWindow):
         self._current_session: PhotoSession | None = None
         self._current_print_copies = 1
         self._printed_current_result = False
+        self._return_home_after_capture = False
         self._selected_layout_id = config.default_layout_id
+        self._selected_frame_id = config.default_frame_id_for(
+            config.default_layout_id
+        )
         self._session_manager = SessionManager(config.session_directory)
         self._settings_store = OperatorSettingsStore(config.operator_settings_path)
         self._camera = self._make_camera()
@@ -72,6 +84,7 @@ class MainWindow(QMainWindow):
         self.waiting_page = WaitingPage()
         self.admin_page = AdminPage()
         self.frame_selection_page = FrameSelectionPage()
+        self.frame_design_page = FrameDesignPage()
         self.shooting_page = ShootingPage()
         self.photo_selection_page = PhotoSelectionPage()
         self.result_page = ResultPage()
@@ -79,6 +92,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.waiting_page)
         self.stack.addWidget(self.admin_page)
         self.stack.addWidget(self.frame_selection_page)
+        self.stack.addWidget(self.frame_design_page)
         self.stack.addWidget(self.shooting_page)
         self.stack.addWidget(self.photo_selection_page)
         self.stack.addWidget(self.result_page)
@@ -89,9 +103,21 @@ class MainWindow(QMainWindow):
         self.admin_page.cancel_requested.connect(self.show_waiting)
         self.admin_page.save_requested.connect(self._save_operator_settings)
         self.frame_selection_page.back_requested.connect(self.show_waiting)
-        self.frame_selection_page.capture_requested.connect(self.start_capture)
+        self.frame_selection_page.capture_requested.connect(
+            self.show_frame_design_selection
+        )
+        self.frame_design_page.back_requested.connect(
+            self.show_selected_layout_selection
+        )
+        self.frame_design_page.capture_requested.connect(
+            self.start_capture_for_design
+        )
+        self.shooting_page.home_requested.connect(self._request_capture_home)
         self.photo_selection_page.selection_confirmed.connect(
             self.start_selected_composition
+        )
+        self.photo_selection_page.selection_changed.connect(
+            self._update_selection_preview
         )
         self.result_page.retake_requested.connect(self.show_frame_selection)
         self.result_page.print_requested.connect(self.start_print)
@@ -102,7 +128,7 @@ class MainWindow(QMainWindow):
     def _make_camera(self) -> CameraController:
         if self.config.camera_mode != "mock":
             raise RuntimeError(
-                "이번 4차 버전은 camera_mode=mock만 지원합니다. "
+                "이번 5차 버전은 camera_mode=mock만 지원합니다. "
                 "실제 digiCamControl 어댑터는 다음 단계에서 추가합니다."
             )
         return MockCameraController(
@@ -113,7 +139,7 @@ class MainWindow(QMainWindow):
     def _make_printer(self) -> PrinterController:
         if self.config.printer_mode != "mock":
             raise RuntimeError(
-                "이번 4차 버전은 printer_mode=mock만 지원합니다. "
+                "이번 5차 버전은 printer_mode=mock만 지원합니다. "
                 "실제 Windows 프린터 어댑터는 다음 단계에서 추가합니다."
             )
         return MockPrinterController(self.config.mock_print_delay_ms)
@@ -157,6 +183,40 @@ class MainWindow(QMainWindow):
             return
         self.frame_selection_page.reset_selection(self.config.default_layout_id)
         self.stack.setCurrentWidget(self.frame_selection_page)
+
+    @Slot()
+    def show_selected_layout_selection(self) -> None:
+        if self._is_busy():
+            return
+        self.frame_selection_page.reset_selection(self._selected_layout_id)
+        self.stack.setCurrentWidget(self.frame_selection_page)
+
+    @Slot(str)
+    def show_frame_design_selection(self, layout_id: str) -> None:
+        if self._is_busy():
+            return
+        try:
+            frames = self.config.frames_for(layout_id)
+            default_frame_id = self.config.default_frame_id_for(layout_id)
+            if not frames:
+                raise ValueError("선택할 프레임 디자인이 없습니다.")
+            self._selected_layout_id = layout_id
+            self.frame_design_page.set_frames(
+                str(self.config.layout_for(layout_id).get("display_name", layout_id)),
+                frames,
+                default_frame_id,
+            )
+            self.stack.setCurrentWidget(self.frame_design_page)
+        except Exception:
+            self._logger.exception("프레임 디자인 화면 준비 실패: %s", layout_id)
+            self.waiting_page.show_error(
+                "프레임 디자인을 불러오지 못했습니다. 관리자에게 알려 주세요."
+            )
+            self.stack.setCurrentWidget(self.waiting_page)
+
+    @Slot(str)
+    def start_capture_for_design(self, frame_id: str) -> None:
+        self.start_capture(self._selected_layout_id, frame_id)
 
     def _is_busy(self) -> bool:
         return any(
@@ -217,17 +277,28 @@ class MainWindow(QMainWindow):
             self._logger.exception("관리자 설정 저장 실패")
             self.admin_page.show_error("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
 
-    @Slot(str)
-    def start_capture(self, layout_id: str | None = None) -> None:
+    def start_capture(
+        self, layout_id: str | None = None, frame_id: str | None = None
+    ) -> None:
         if self._is_busy():
             return
         selected_layout_id = layout_id or self.frame_selection_page.selected_layout_id
         try:
             self.config.layout_for(selected_layout_id)
+            selected_frame_id = frame_id or self.config.default_frame_id_for(
+                selected_layout_id
+            )
+            self.config.frame_for(selected_layout_id, selected_frame_id)
         except ValueError:
-            self._logger.exception("지원하지 않는 레이아웃 선택: %s", selected_layout_id)
+            self._logger.exception(
+                "지원하지 않는 레이아웃/프레임 선택: %s/%s",
+                selected_layout_id,
+                frame_id,
+            )
             return
         self._selected_layout_id = selected_layout_id
+        self._selected_frame_id = selected_frame_id
+        self._return_home_after_capture = False
         self._pending_result_path = None
         self._pending_selection_paths = []
         self._pending_capture_error = ""
@@ -244,6 +315,7 @@ class MainWindow(QMainWindow):
         self.shooting_page.update_countdown(
             self.config.countdown_seconds, 1, self.config.capture_count
         )
+        self.shooting_page.set_home_enabled(True)
         self.stack.setCurrentWidget(self.shooting_page)
 
         thread = QThread(self)
@@ -294,6 +366,13 @@ class MainWindow(QMainWindow):
     def _on_thread_finished(self) -> None:
         self._thread = None
         self._worker = None
+        if self._return_home_after_capture:
+            self._return_home_after_capture = False
+            self._pending_result_path = None
+            self._pending_selection_paths = []
+            self._pending_capture_error = ""
+            self.show_waiting()
+            return
         if self._pending_result_path is not None:
             self._show_result(self._pending_result_path)
             self._pending_result_path = None
@@ -312,6 +391,26 @@ class MainWindow(QMainWindow):
             self._pending_capture_error = ""
 
     @Slot(object)
+    def _update_selection_preview(self, selected_paths: object) -> None:
+        try:
+            preview = self._composer.render_preview(
+                [Path(path) for path in selected_paths],
+                self._selected_layout_id,
+                self._selected_frame_id,
+            )
+            try:
+                data = BytesIO()
+                preview.save(data, format="PNG")
+                pixmap = QPixmap()
+                pixmap.loadFromData(data.getvalue(), "PNG")
+                self.photo_selection_page.set_preview(pixmap)
+            finally:
+                preview.close()
+        except Exception:
+            self._logger.exception("사진 선택 미리보기 생성 실패")
+            self.photo_selection_page.set_preview(QPixmap())
+
+    @Slot(object)
     def start_selected_composition(self, selected_paths: object) -> None:
         if self._is_busy() or self._current_session is None:
             return
@@ -328,6 +427,7 @@ class MainWindow(QMainWindow):
             paths,
             self._current_session.result_path,
             self._selected_layout_id,
+            self._selected_frame_id,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
@@ -367,9 +467,37 @@ class MainWindow(QMainWindow):
         self._current_result_path = result_path
         self._printed_current_result = False
         layout_name = self._composer.layout_display_name(self._selected_layout_id)
+        frame_name = self._composer.frame_display_name(
+            self._selected_layout_id, self._selected_frame_id
+        )
         self.result_page.set_max_print_copies(self.config.max_print_copies)
-        self.result_page.set_result(self._current_result_path, layout_name)
+        self.result_page.set_result(
+            self._current_result_path, f"{layout_name} · {frame_name}"
+        )
         self.stack.setCurrentWidget(self.result_page)
+
+    @Slot()
+    def _request_capture_home(self) -> None:
+        if self._thread is None:
+            return
+        answer = QMessageBox.question(
+            self,
+            "촬영 중단",
+            "촬영을 중단하고 처음으로 돌아갈까요?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.cancel_capture_and_return_home()
+
+    def cancel_capture_and_return_home(self) -> bool:
+        if self._thread is None or self._worker is None:
+            return False
+        self._return_home_after_capture = True
+        self.shooting_page.set_home_enabled(False)
+        self._worker.cancel()
+        self._logger.info("사용자가 촬영 중 처음으로 복귀 요청")
+        return True
 
     @Slot()
     def start_print(self) -> None:

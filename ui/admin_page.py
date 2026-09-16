@@ -39,12 +39,12 @@ class AdminPage(QWidget):
 
         self.countdown_spin = self._spin_box(3, 10, "초")
         self.capture_count_spin = self._spin_box(4, 8, "장")
-        self.max_print_copies_spin = self._spin_box(1, 5, "장")
+        self.max_print_copies_spin = self._spin_box(1, 8, "장")
         form.addRow("카운트다운 시간", self.countdown_spin)
         form.addRow("실제 촬영 장수", self.capture_count_spin)
         form.addRow("최대 인쇄 가능 매수", self.max_print_copies_spin)
 
-        note = QLabel("촬영 장수가 5장 이상이면 촬영 후 최종 사진 4장을 선택합니다.")
+        note = QLabel("촬영 후 항상 최종 사진 4장과 배치 순서를 선택합니다.")
         note.setObjectName("settingsNote")
         note.setWordWrap(True)
         self.error_label = QLabel()

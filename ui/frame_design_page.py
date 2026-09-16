@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QPixmap
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+class FrameDesignCard(QFrame):
+    clicked = Signal(str)
+
+    def __init__(self, frame_id: str, title: str, path: Path) -> None:
+        super().__init__()
+        self.frame_id = frame_id
+        self.setObjectName("frameDesignCard")
+        self.setProperty("cardSelected", False)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(title)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 12)
+        layout.setSpacing(8)
+        self.thumbnail = QLabel("프레임 이미지 없음")
+        self.thumbnail.setObjectName("frameDesignThumbnail")
+        self.thumbnail.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.thumbnail.setMinimumSize(130, 195)
+        pixmap = QPixmap(str(path))
+        if not pixmap.isNull():
+            self.thumbnail.setPixmap(
+                pixmap.scaled(
+                    180,
+                    270,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("cardTitle")
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.check = QLabel("✓ 선택됨")
+        self.check.setObjectName("designCheck")
+        self.check.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.check.hide()
+        for child in (self.thumbnail, self.title_label, self.check):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        layout.addWidget(self.thumbnail, 1)
+        layout.addWidget(self.title_label)
+        layout.addWidget(self.check)
+
+    def set_selected(self, selected: bool) -> None:
+        self.setProperty("cardSelected", selected)
+        self.check.setVisible(selected)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self.frame_id)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space}:
+            self.clicked.emit(self.frame_id)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class FrameDesignPage(QWidget):
+    back_requested = Signal()
+    capture_requested = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.selected_frame_id = ""
+        self.cards: dict[str, FrameDesignCard] = {}
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(42, 28, 42, 34)
+        layout.setSpacing(18)
+        title = QLabel("프레임 디자인을 선택해 주세요")
+        title.setObjectName("title")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.subtitle = QLabel()
+        self.subtitle.setObjectName("subtitle")
+        self.subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.card_host = QWidget()
+        self.card_layout = QHBoxLayout(self.card_host)
+        self.card_layout.setContentsMargins(0, 0, 0, 0)
+        self.card_layout.setSpacing(16)
+
+        buttons = QHBoxLayout()
+        back_button = QPushButton("뒤로")
+        back_button.setObjectName("secondary")
+        back_button.clicked.connect(self.back_requested)
+        self.capture_button = QPushButton("이 디자인으로 촬영")
+        self.capture_button.clicked.connect(self._request_capture)
+        buttons.addWidget(back_button, 1)
+        buttons.addWidget(self.capture_button, 2)
+
+        layout.addWidget(title)
+        layout.addWidget(self.subtitle)
+        layout.addWidget(self.card_host, 1)
+        layout.addLayout(buttons)
+
+    def set_frames(
+        self,
+        layout_name: str,
+        frames: list[dict[str, Any]],
+        default_frame_id: str,
+    ) -> None:
+        while self.card_layout.count():
+            item = self.card_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self.cards = {}
+        self.subtitle.setText(f"{layout_name} · 실제 출력 디자인 4종")
+        for frame in frames:
+            frame_id = str(frame["id"])
+            card = FrameDesignCard(
+                frame_id,
+                str(frame.get("display_name", frame_id)),
+                Path(frame["path"]),
+            )
+            card.clicked.connect(self.select_frame)
+            self.card_layout.addWidget(card, 1)
+            self.cards[frame_id] = card
+        self.select_frame(default_frame_id)
+
+    def select_frame(self, frame_id: str) -> None:
+        if frame_id not in self.cards:
+            return
+        self.selected_frame_id = frame_id
+        for card_id, card in self.cards.items():
+            card.set_selected(card_id == frame_id)
+        self.capture_button.setEnabled(True)
+
+    def _request_capture(self) -> None:
+        if self.selected_frame_id:
+            self.capture_requested.emit(self.selected_frame_id)

@@ -11,7 +11,7 @@ QLabel#title {
     letter-spacing: 3px;
 }
 QLabel#subtitle { font-size: 22px; color: #a1a1a6; }
-QLabel#sideCountdown { font-size: 128px; font-weight: 900; color: #ffffff; }
+QLabel#sideCountdown { font-size: 128px; font-weight: 900; color: #f5c542; }
 QLabel#progressCaption { font-size: 15px; color: #85858b; }
 QLabel#sideProgress { font-size: 34px; font-weight: 800; color: #f4f4f4; }
 QLabel#preview {
@@ -51,6 +51,16 @@ QPushButton#adminButton {
     font-size: 13px;
     font-weight: 500;
 }
+QPushButton#quietButton {
+    min-height: 46px;
+    padding: 2px 12px;
+    border: 1px solid #303034;
+    border-radius: 10px;
+    background: #111113;
+    color: #8f8f95;
+    font-size: 15px;
+    font-weight: 600;
+}
 QLabel#statusOk { color: #c9c9cc; font-size: 18px; }
 QLabel#statusBad { color: #8d8d92; font-size: 18px; }
 QLabel#error {
@@ -71,6 +81,22 @@ QFrame#layoutCard[cardSelected="true"] {
     background: #1d1d20;
     border-color: #ffffff;
 }
+QFrame#frameDesignCard {
+    background: #151517;
+    border: 3px solid #303034;
+    border-radius: 18px;
+}
+QFrame#frameDesignCard:hover { border-color: #77777d; }
+QFrame#frameDesignCard[cardSelected="true"] {
+    background: #1d1d20;
+    border-color: #ffffff;
+}
+QLabel#frameDesignThumbnail {
+    background: #09090a;
+    border-radius: 10px;
+    color: #77777d;
+}
+QLabel#designCheck { color: #ffffff; font-size: 16px; font-weight: 800; }
 QLabel#cardTitle { font-size: 26px; font-weight: 800; }
 QLabel#cardDescription { font-size: 16px; color: #a1a1a6; }
 QLabel#printStatus { min-height: 28px; color: #f4f4f4; font-size: 18px; }
@@ -109,12 +135,20 @@ QLabel#selectionBadge {
     font-weight: 900;
 }
 QLabel#selectionStatus { color: #d0d0d3; font-size: 18px; }
+QLabel#previewTitle { color: #d0d0d3; font-size: 18px; font-weight: 700; }
+QLabel#finalFramePreview {
+    background: #111113;
+    border: 2px solid #303034;
+    border-radius: 14px;
+    color: #85858b;
+    padding: 8px;
+}
 QLabel#copyTitle { color: #a1a1a6; font-size: 17px; }
 QLabel#copyCount { min-width: 52px; color: #ffffff; font-size: 28px; font-weight: 800; }
 QPushButton#copyButton {
-    min-width: 50px;
-    max-width: 50px;
-    min-height: 46px;
+    min-width: 64px;
+    max-width: 64px;
+    min-height: 58px;
     padding: 0;
     border-radius: 12px;
     font-size: 26px;

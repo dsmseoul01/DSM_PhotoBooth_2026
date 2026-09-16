@@ -63,13 +63,9 @@ class CaptureWorker(QObject):
                 captured.append(self.camera.capture(target))
                 self.photo_saved.emit(photo_number, str(target))
 
-            if self.config.capture_count == self.config.photo_count:
-                result = self.composer.compose(
-                    captured, self.session.result_path, self.layout_id
-                )
-                self.completed.emit(str(result))
-            else:
-                self.selection_required.emit([str(path) for path in captured])
+            # Selection is always shown, even for exactly four captures, so the
+            # guest controls the final slot order.
+            self.selection_required.emit([str(path) for path in captured])
         except InterruptedError:
             self._logger.warning("촬영 흐름 취소: session=%s", self.session.session_id)
             self.failed.emit("촬영이 취소되었습니다. 이미 촬영된 사진은 보존되었습니다.")

@@ -7,6 +7,7 @@ from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -32,14 +33,14 @@ class PhotoChoiceCard(QFrame):
         self.thumbnail = QLabel()
         self.thumbnail.setObjectName("photoThumbnail")
         self.thumbnail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.thumbnail.setMinimumHeight(105)
+        self.thumbnail.setMinimumHeight(82)
         self.thumbnail.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         pixmap = QPixmap(str(path))
         if not pixmap.isNull():
             self.thumbnail.setPixmap(
                 pixmap.scaled(
-                    220,
-                    140,
+                    180,
+                    108,
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )
@@ -70,11 +71,13 @@ class PhotoChoiceCard(QFrame):
 
 class PhotoSelectionPage(QWidget):
     selection_confirmed = Signal(object)
+    selection_changed = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
         self.model: PhotoSelection | None = None
         self.cards: list[PhotoChoiceCard] = []
+        self._preview_pixmap = QPixmap()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(38, 28, 38, 32)
         outer.setSpacing(15)
@@ -85,11 +88,25 @@ class PhotoSelectionPage(QWidget):
         self.guide = QLabel("선택한 순서대로 1 → 2 → 3 → 4 위치에 배치됩니다")
         self.guide.setObjectName("subtitle")
         self.guide.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        content = QHBoxLayout()
+        content.setSpacing(20)
         self.grid_host = QWidget()
         self.grid = QGridLayout(self.grid_host)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(12)
-        self.grid.setVerticalSpacing(12)
+        self.grid.setHorizontalSpacing(16)
+        self.grid.setVerticalSpacing(14)
+        preview_panel = QVBoxLayout()
+        preview_title = QLabel("최종 프레임 미리보기")
+        preview_title.setObjectName("previewTitle")
+        preview_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.final_preview = QLabel("사진을 순서대로 선택해 주세요")
+        self.final_preview.setObjectName("finalFramePreview")
+        self.final_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.final_preview.setMinimumSize(250, 375)
+        preview_panel.addWidget(preview_title)
+        preview_panel.addWidget(self.final_preview, 1)
+        content.addWidget(self.grid_host, 3)
+        content.addLayout(preview_panel, 2)
         self.selection_status = QLabel("0 / 4 선택")
         self.selection_status.setObjectName("selectionStatus")
         self.selection_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -99,7 +116,7 @@ class PhotoSelectionPage(QWidget):
 
         outer.addWidget(title)
         outer.addWidget(self.guide)
-        outer.addWidget(self.grid_host, 1)
+        outer.addLayout(content, 1)
         outer.addWidget(self.selection_status)
         outer.addWidget(self.confirm_button)
 
@@ -113,7 +130,7 @@ class PhotoSelectionPage(QWidget):
         for index, path in enumerate(paths):
             card = PhotoChoiceCard(index, path)
             card.clicked.connect(self.select_index)
-            self.grid.addWidget(card, index // 4, index % 4)
+            self.grid.addWidget(card, index // 3, index % 3)
             self.cards.append(card)
         self.set_busy(False)
         self._refresh_selection()
@@ -140,6 +157,33 @@ class PhotoSelectionPage(QWidget):
             f"{selected_count} / {self.model.required_count} 선택"
         )
         self.confirm_button.setEnabled(self.model.is_complete)
+        self.selection_changed.emit(self.model.selected_photos)
+
+    def set_preview(self, pixmap: QPixmap) -> None:
+        self._preview_pixmap = pixmap
+        if pixmap.isNull():
+            self.final_preview.setPixmap(QPixmap())
+            self.final_preview.setText("미리보기를 표시할 수 없습니다")
+            return
+        self.final_preview.setText("")
+        self.final_preview.setPixmap(
+            pixmap.scaled(
+                self.final_preview.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if not self._preview_pixmap.isNull():
+            self.final_preview.setPixmap(
+                self._preview_pixmap.scaled(
+                    self.final_preview.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
 
     def _confirm(self) -> None:
         if self.model is None or not self.model.is_complete:

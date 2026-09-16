@@ -1,7 +1,14 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 class AspectRatioPreview(QWidget):
@@ -37,6 +44,8 @@ class AspectRatioPreview(QWidget):
 
 
 class ShootingPage(QWidget):
+    home_requested = Signal()
+
     def __init__(self) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
@@ -73,8 +82,19 @@ class ShootingPage(QWidget):
         self.message.setObjectName("subtitle")
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
+        bottom_row = QHBoxLayout()
+        self.home_button = QPushButton("처음으로")
+        self.home_button.setObjectName("quietButton")
+        self.home_button.setFixedWidth(110)
+        self.home_button.clicked.connect(self.home_requested)
+        balance = QWidget()
+        balance.setFixedWidth(110)
+        bottom_row.addWidget(self.home_button)
+        bottom_row.addWidget(self.message, 1)
+        bottom_row.addWidget(balance)
+
         layout.addLayout(capture_row, 1)
-        layout.addWidget(self.message)
+        layout.addLayout(bottom_row)
 
     def update_countdown(self, remaining: int, current: int, total: int) -> None:
         self.countdown.setText(str(remaining))
@@ -84,3 +104,8 @@ class ShootingPage(QWidget):
     def show_processing(self) -> None:
         self.countdown.setText("·")
         self.message.setText("사진을 저장하고 있어요")
+
+    def set_home_enabled(self, enabled: bool) -> None:
+        self.home_button.setEnabled(enabled)
+        if not enabled:
+            self.message.setText("촬영을 안전하게 중단하고 있어요")

@@ -12,7 +12,7 @@ class CompositionError(RuntimeError):
 
 
 class PhotoComposer:
-    """Composes photos from config-defined rectangles, independent of the UI."""
+    """Uses one layout/crop/overlay pipeline for previews and final JPEGs."""
 
     def __init__(
         self,
@@ -40,59 +40,149 @@ class PhotoComposer:
         source_paths: list[Path],
         output_path: Path,
         layout_id: str | None = None,
+        frame_id: str | None = None,
     ) -> Path:
-        layout_id, layout = self._layout(layout_id)
-        slots = self._slots(layout)
-        if len(source_paths) != len(slots):
-            raise CompositionError(
-                f"사진 {len(slots)}장이 필요하지만 {len(source_paths)}장이 전달되었습니다."
-            )
-
-        background = layout.get("background_color", "#ffffff")
-        canvas = Image.new("RGB", self.canvas_size, background)
+        selected_layout_id, _ = self._layout(layout_id)
+        canvas = self.render_image(
+            source_paths,
+            selected_layout_id,
+            frame_id,
+            allow_partial=False,
+        )
         try:
-            prepared_sources = self._load_sources(source_paths)
-            for offset_x, offset_y in self._copy_offsets(layout):
-                for source, rectangle in zip(prepared_sources, slots, strict=True):
-                    x, y, width, height = rectangle
-                    fitted = ImageOps.fit(
-                        source,
-                        (width, height),
-                        method=Image.Resampling.LANCZOS,
-                        centering=(0.5, 0.5),
-                    )
-                    canvas.paste(fitted, (x + offset_x, y + offset_y))
-                    fitted.close()
-                self._draw_footer(canvas, layout, offset_x, offset_y)
-
-            self._apply_frame(canvas)
             output_path.parent.mkdir(parents=True, exist_ok=True)
             temporary_path = output_path.with_suffix(".jpg.part")
-            canvas.save(
-                temporary_path,
-                "JPEG",
-                quality=self.jpeg_quality,
-                dpi=(self.dpi, self.dpi),
-                subsampling=0,
-            )
+            rgb_canvas = canvas.convert("RGB")
+            try:
+                rgb_canvas.save(
+                    temporary_path,
+                    "JPEG",
+                    quality=self.jpeg_quality,
+                    dpi=(self.dpi, self.dpi),
+                    subsampling=0,
+                )
+            finally:
+                rgb_canvas.close()
             temporary_path.replace(output_path)
             self._logger.info(
-                "이미지 합성 성공: layout=%s, path=%s", layout_id, output_path
+                "이미지 합성 성공: layout=%s, frame=%s, path=%s",
+                selected_layout_id,
+                frame_id or self.default_frame_id(selected_layout_id),
+                output_path,
             )
             return output_path
         except CompositionError:
             raise
         except Exception as exc:
-            self._logger.exception("이미지 합성 실패")
+            self._logger.exception("이미지 합성 저장 실패")
             raise CompositionError(f"이미지 합성에 실패했습니다: {exc}") from exc
         finally:
-            for source in locals().get("prepared_sources", []):
-                source.close()
             canvas.close()
+
+    def render_preview(
+        self,
+        source_paths: list[Path],
+        layout_id: str,
+        frame_id: str,
+        preview_size: tuple[int, int] = (360, 540),
+    ) -> Image.Image:
+        """Returns a preview rendered by the same path as the final JPEG."""
+        return self.render_image(
+            source_paths,
+            layout_id,
+            frame_id,
+            allow_partial=True,
+            target_size=preview_size,
+        )
+
+    def render_image(
+        self,
+        source_paths: list[Path],
+        layout_id: str,
+        frame_id: str | None,
+        *,
+        allow_partial: bool,
+        target_size: tuple[int, int] | None = None,
+    ) -> Image.Image:
+        _, layout = self._layout(layout_id)
+        slots = self._slots(layout)
+        if len(source_paths) > len(slots) or (
+            not allow_partial and len(source_paths) != len(slots)
+        ):
+            raise CompositionError(
+                f"사진 {len(slots)}장이 필요하지만 {len(source_paths)}장이 전달되었습니다."
+            )
+
+        render_size = target_size or self.canvas_size
+        if render_size[0] < 1 or render_size[1] < 1:
+            raise CompositionError("미리보기 크기가 올바르지 않습니다.")
+        background = "#4a4a4f" if allow_partial else layout.get(
+            "background_color", "#ffffff"
+        )
+        canvas = Image.new("RGBA", render_size, background)
+        prepared_sources: list[Image.Image] = []
+        try:
+            preview_decode_size = (
+                (render_size[0] * 2, render_size[1] * 2)
+                if render_size != self.canvas_size
+                else None
+            )
+            prepared_sources = self._load_sources(
+                source_paths, preview_decode_size
+            )
+            scale_x = render_size[0] / self.canvas_size[0]
+            scale_y = render_size[1] / self.canvas_size[1]
+            for offset_x, offset_y in self._copy_offsets(layout):
+                for index, rectangle in enumerate(slots):
+                    if index >= len(prepared_sources):
+                        continue
+                    x, y, width, height = rectangle
+                    target_width = max(1, round(width * scale_x))
+                    target_height = max(1, round(height * scale_y))
+                    fitted = ImageOps.fit(
+                        prepared_sources[index],
+                        (target_width, target_height),
+                        method=Image.Resampling.LANCZOS,
+                        centering=(0.5, 0.5),
+                    ).convert("RGBA")
+                    canvas.alpha_composite(
+                        fitted,
+                        (
+                            round((x + offset_x) * scale_x),
+                            round((y + offset_y) * scale_y),
+                        ),
+                    )
+                    fitted.close()
+
+            frame_applied = self._apply_frame(
+                canvas, layout, frame_id, render_size
+            )
+            if not frame_applied and render_size == self.canvas_size:
+                for offset_x, offset_y in self._copy_offsets(layout):
+                    self._draw_footer(canvas, layout, offset_x, offset_y)
+            return canvas
+        except CompositionError:
+            canvas.close()
+            raise
+        except Exception as exc:
+            canvas.close()
+            self._logger.exception("이미지 렌더링 실패")
+            raise CompositionError(f"이미지 합성에 실패했습니다: {exc}") from exc
+        finally:
+            for source in prepared_sources:
+                source.close()
 
     def layout_display_name(self, layout_id: str) -> str:
         _, layout = self._layout(layout_id)
         return str(layout.get("display_name", layout_id))
+
+    def frame_display_name(self, layout_id: str, frame_id: str) -> str:
+        frame = self._frame_definition(self._layout(layout_id)[1], frame_id)
+        return str(frame.get("display_name", frame_id)) if frame else frame_id
+
+    def default_frame_id(self, layout_id: str) -> str:
+        _, layout = self._layout(layout_id)
+        return str(layout.get("default_frame_id", ""))
 
     def _layout(self, layout_id: str | None) -> tuple[str, dict[str, Any]]:
         selected_id = layout_id or next(iter(self.layouts), "")
@@ -101,14 +191,25 @@ class PhotoComposer:
         except KeyError as exc:
             raise CompositionError(f"지원하지 않는 레이아웃입니다: {selected_id}") from exc
 
-    def _load_sources(self, source_paths: list[Path]) -> list[Image.Image]:
+    def _load_sources(
+        self,
+        source_paths: list[Path],
+        preview_decode_size: tuple[int, int] | None = None,
+    ) -> list[Image.Image]:
         loaded: list[Image.Image] = []
         try:
             for source_path in source_paths:
                 if not source_path.is_file():
                     raise CompositionError(f"원본 사진이 없습니다: {source_path}")
                 with Image.open(source_path) as source:
-                    loaded.append(ImageOps.exif_transpose(source).convert("RGB"))
+                    if preview_decode_size:
+                        source.draft("RGB", preview_decode_size)
+                    prepared = ImageOps.exif_transpose(source).convert("RGB")
+                    if preview_decode_size:
+                        prepared.thumbnail(
+                            preview_decode_size, Image.Resampling.LANCZOS
+                        )
+                    loaded.append(prepared)
             return loaded
         except Exception:
             for source in loaded:
@@ -120,7 +221,9 @@ class PhotoComposer:
         slots: list[tuple[int, int, int, int]] = []
         for raw in raw_slots:
             if len(raw) != 4:
-                raise CompositionError("photo_slots의 각 항목은 [x, y, width, height]여야 합니다.")
+                raise CompositionError(
+                    "photo_slots의 각 항목은 [x, y, width, height]여야 합니다."
+                )
             rectangle = tuple(int(value) for value in raw)
             x, y, width, height = rectangle
             if x < 0 or y < 0 or width < 1 or height < 1:
@@ -152,6 +255,65 @@ class PhotoComposer:
             raise CompositionError("copy_offsets가 하나 이상 필요합니다.")
         return offsets
 
+    def _frame_definition(
+        self, layout: dict[str, Any], frame_id: str | None
+    ) -> dict[str, Any] | None:
+        frames = list(layout.get("frames", []))
+        if not frames:
+            return None
+        selected_id = frame_id or str(layout.get("default_frame_id", ""))
+        for frame in frames:
+            if str(frame.get("id")) == selected_id:
+                return frame
+        raise CompositionError(f"지원하지 않는 프레임입니다: {selected_id}")
+
+    def _apply_frame(
+        self,
+        canvas: Image.Image,
+        layout: dict[str, Any],
+        frame_id: str | None,
+        render_size: tuple[int, int],
+    ) -> bool:
+        definition = self._frame_definition(layout, frame_id)
+        path = Path(definition["path"]) if definition else self.frame_path
+        if not path.is_file():
+            if definition:
+                raise CompositionError(f"프레임 PNG가 없습니다: {path}")
+            return False
+        with Image.open(path) as source_frame:
+            if definition and source_frame.size != self.canvas_size:
+                raise CompositionError(
+                    f"프레임 PNG 크기는 {self.canvas_size[0]}×{self.canvas_size[1]}px여야 합니다."
+                )
+            if definition and source_frame.mode != "RGBA":
+                raise CompositionError("프레임 PNG는 RGBA 형식이어야 합니다.")
+            overlay = source_frame.convert("RGBA")
+            try:
+                # Treat config slots as authoritative. This also normalizes a
+                # one-pixel export rounding edge found in some supplied PNGs.
+                alpha = overlay.getchannel("A")
+                for offset_x, offset_y in self._copy_offsets(layout):
+                    for x, y, width, height in self._slots(layout):
+                        alpha.paste(
+                            0,
+                            (
+                                x + offset_x,
+                                y + offset_y,
+                                x + offset_x + width,
+                                y + offset_y + height,
+                            ),
+                        )
+                overlay.putalpha(alpha)
+                alpha.close()
+                if overlay.size != render_size:
+                    resized = overlay.resize(render_size, Image.Resampling.LANCZOS)
+                    overlay.close()
+                    overlay = resized
+                canvas.alpha_composite(overlay)
+            finally:
+                overlay.close()
+        return True
+
     def _draw_footer(
         self,
         canvas: Image.Image,
@@ -180,12 +342,3 @@ class PhotoComposer:
             fill=layout.get("footer_color", "#202020"),
             font=font,
         )
-
-    def _apply_frame(self, canvas: Image.Image) -> None:
-        if not self.frame_path.is_file():
-            return
-        with Image.open(self.frame_path) as frame:
-            overlay = frame.convert("RGBA")
-            if overlay.size != self.canvas_size:
-                overlay = overlay.resize(self.canvas_size, Image.Resampling.LANCZOS)
-            canvas.paste(overlay, (0, 0), overlay)

@@ -27,15 +27,34 @@
       "copy_width": 1200,
       "copy_offsets": [[0, 0]],
       "photo_slots": [
-        [70, 70, 510, 620],
-        [620, 70, 510, 620],
-        [70, 730, 510, 620],
-        [620, 730, 510, 620]
+        [52, 82, 530, 730],
+        [626, 82, 530, 730],
+        [52, 851, 530, 730],
+        [626, 851, 530, 730]
       ],
-      "footer_text": "DSM PHOTO BOOTH",
-      "footer_y": 1570,
-      "footer_font_size": 42,
-      "footer_color": "#202020"
+      "default_frame_id": "basic_1",
+      "frames": [
+        {
+          "id": "basic_1",
+          "display_name": "기본 프레임 1",
+          "path": "assets/frames/grid_2x2/basic_1.png"
+        },
+        {
+          "id": "basic_2",
+          "display_name": "기본 프레임 2",
+          "path": "assets/frames/grid_2x2/basic_2.png"
+        },
+        {
+          "id": "retreat",
+          "display_name": "수련회 버전",
+          "path": "assets/frames/grid_2x2/retreat.png"
+        },
+        {
+          "id": "shepherd",
+          "display_name": "양과 목자",
+          "path": "assets/frames/grid_2x2/shepherd.png"
+        }
+      ]
     },
     "vertical_strip": {
       "display_name": "세로 4컷",
@@ -43,15 +62,34 @@
       "copy_width": 600,
       "copy_offsets": [[0, 0], [600, 0]],
       "photo_slots": [
-        [40, 50, 520, 345],
-        [40, 415, 520, 345],
-        [40, 780, 520, 345],
-        [40, 1145, 520, 345]
+        [48, 73, 505, 360],
+        [48, 460, 505, 360],
+        [48, 847, 505, 360],
+        [48, 1234, 505, 360]
       ],
-      "footer_text": "DSM PHOTO BOOTH",
-      "footer_y": 1610,
-      "footer_font_size": 34,
-      "footer_color": "#202020"
+      "default_frame_id": "basic_1",
+      "frames": [
+        {
+          "id": "basic_1",
+          "display_name": "기본 프레임 1",
+          "path": "assets/frames/vertical_strip/basic_1.png"
+        },
+        {
+          "id": "basic_2",
+          "display_name": "기본 프레임 2",
+          "path": "assets/frames/vertical_strip/basic_2.png"
+        },
+        {
+          "id": "retreat",
+          "display_name": "수련회 버전",
+          "path": "assets/frames/vertical_strip/retreat.png"
+        },
+        {
+          "id": "shepherd",
+          "display_name": "양과 목자",
+          "path": "assets/frames/vertical_strip/shepherd.png"
+        }
+      ]
     }
   }
 }

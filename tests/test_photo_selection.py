@@ -32,5 +32,7 @@ def test_selected_photo_can_be_removed_and_replaced() -> None:
 
     assert selection.toggle(1)
     assert not selection.is_complete
+    assert [selection.selection_number(index) for index in (0, 2, 3)] == [1, 2, 3]
     assert selection.toggle(4)
     assert selection.selected_indices == (0, 2, 3, 4)
+    assert selection.selection_number(4) == 4

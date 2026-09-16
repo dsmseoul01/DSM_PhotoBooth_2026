@@ -19,19 +19,24 @@ class ComposeWorker(QObject):
         source_paths: list[Path],
         output_path: Path,
         layout_id: str,
+        frame_id: str,
     ) -> None:
         super().__init__()
         self.composer = composer
         self.source_paths = list(source_paths)
         self.output_path = output_path
         self.layout_id = layout_id
+        self.frame_id = frame_id
         self._logger = logging.getLogger("dsm_photo_booth")
 
     @Slot()
     def run(self) -> None:
         try:
             result = self.composer.compose(
-                self.source_paths, self.output_path, self.layout_id
+                self.source_paths,
+                self.output_path,
+                self.layout_id,
+                self.frame_id,
             )
             self.completed.emit(str(result))
         except Exception:

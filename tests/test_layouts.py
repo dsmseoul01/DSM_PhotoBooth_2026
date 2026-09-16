@@ -37,6 +37,12 @@ def test_grid_2x2_uses_one_full_4x6_sheet(tmp_path: Path) -> None:
 
     assert layout["copy_offsets"] == [[0, 0]]
     assert layout["copy_width"] == 1200
+    assert layout["photo_slots"] == [
+        [52, 82, 530, 730],
+        [626, 82, 530, 730],
+        [52, 851, 530, 730],
+        [626, 851, 530, 730],
+    ]
     with Image.open(output) as result:
         assert result.size == (1200, 1800)
         # The upper-left and upper-right cells contain different source photos,
@@ -56,6 +62,12 @@ def test_vertical_strip_keeps_two_identical_cuttable_copies(tmp_path: Path) -> N
     layout = config.layout_for("vertical_strip")
 
     assert layout["copy_offsets"] == [[0, 0], [600, 0]]
+    assert layout["photo_slots"] == [
+        [48, 73, 505, 360],
+        [48, 460, 505, 360],
+        [48, 847, 505, 360],
+        [48, 1234, 505, 360],
+    ]
     with Image.open(output) as result:
         assert result.size == (1200, 1800)
         left = result.crop((0, 0, 600, 1800))
