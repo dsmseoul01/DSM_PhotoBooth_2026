@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QRectF, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPen
+from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -46,30 +46,21 @@ class LayoutThumbnail(QWidget):
                         3,
                     )
         else:
-            center_gap = 10
-            strip_width = (inner.width() - center_gap) / 2
-            gap = 4
+            strip_width = inner.width() * 0.62
+            strip_left = inner.center().x() - strip_width / 2
+            gap = 5
             cell_height = (inner.height() - gap * 3) / 4
-            for column in range(2):
-                left = inner.left() + column * (strip_width + center_gap)
-                for row in range(4):
-                    painter.drawRoundedRect(
-                        QRectF(
-                            left,
-                            inner.top() + row * (cell_height + gap),
-                            strip_width,
-                            cell_height,
-                        ),
-                        2,
-                        2,
-                    )
-            cut_pen = QPen(QColor("#777777"), 1)
-            cut_pen.setStyle(Qt.PenStyle.DashLine)
-            painter.setPen(cut_pen)
-            center_x = sheet.center().x()
-            painter.drawLine(
-                int(center_x), int(sheet.top() + 8), int(center_x), int(sheet.bottom() - 8)
-            )
+            for row in range(4):
+                painter.drawRoundedRect(
+                    QRectF(
+                        strip_left,
+                        inner.top() + row * (cell_height + gap),
+                        strip_width,
+                        cell_height,
+                    ),
+                    3,
+                    3,
+                )
 
 
 class LayoutCard(QFrame):
