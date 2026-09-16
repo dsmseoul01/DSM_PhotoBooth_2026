@@ -115,3 +115,25 @@ def test_full_preview_and_final_render_use_identical_pipeline(tmp_path: Path) ->
     finally:
         final_render.close()
         preview.close()
+
+
+def test_neutral_selection_preview_uses_slots_without_decoration(tmp_path: Path) -> None:
+    config = project_config()
+    composer = PhotoComposer(
+        (1200, 1800),
+        config.output_dpi,
+        config.jpeg_quality,
+        config.layouts,
+        config.frame_path,
+    )
+    sources = make_sources(tmp_path)
+
+    preview = composer.render_neutral_preview(
+        sources[:2], "grid_2x2", preview_size=(1200, 1800)
+    )
+    try:
+        assert preview.getpixel((300, 400))[:3] == (226, 59, 59)
+        assert preview.getpixel((850, 400))[:3] == (53, 110, 226)
+        assert preview.getpixel((20, 20))[:3] == (63, 63, 63)
+    finally:
+        preview.close()

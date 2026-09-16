@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -18,7 +17,7 @@ from PySide6.QtWidgets import (
 class FrameDesignCard(QFrame):
     clicked = Signal(str)
 
-    def __init__(self, frame_id: str, title: str, path: Path) -> None:
+    def __init__(self, frame_id: str, title: str, preview: QPixmap) -> None:
         super().__init__()
         self.frame_id = frame_id
         self.setObjectName("frameDesignCard")
@@ -30,14 +29,14 @@ class FrameDesignCard(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 12)
         layout.setSpacing(8)
-        self.thumbnail = QLabel("프레임 이미지 없음")
+        self.source_preview = preview
+        self.thumbnail = QLabel("미리보기 없음")
         self.thumbnail.setObjectName("frameDesignThumbnail")
         self.thumbnail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.thumbnail.setMinimumSize(130, 195)
-        pixmap = QPixmap(str(path))
-        if not pixmap.isNull():
+        if not preview.isNull():
             self.thumbnail.setPixmap(
-                pixmap.scaled(
+                preview.scaled(
                     180,
                     270,
                     Qt.AspectRatioMode.KeepAspectRatio,
@@ -106,7 +105,7 @@ class FrameDesignPage(QWidget):
         back_button = QPushButton("뒤로")
         back_button.setObjectName("secondary")
         back_button.clicked.connect(self.back_requested)
-        self.capture_button = QPushButton("이 디자인으로 촬영")
+        self.capture_button = QPushButton("이 디자인으로 완성")
         self.capture_button.clicked.connect(self._request_capture)
         buttons.addWidget(back_button, 1)
         buttons.addWidget(self.capture_button, 2)
@@ -120,6 +119,7 @@ class FrameDesignPage(QWidget):
         self,
         layout_name: str,
         frames: list[dict[str, Any]],
+        previews: dict[str, QPixmap],
         default_frame_id: str,
     ) -> None:
         while self.card_layout.count():
@@ -127,18 +127,28 @@ class FrameDesignPage(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self.cards = {}
-        self.subtitle.setText(f"{layout_name} · 실제 출력 디자인 4종")
+        self.subtitle.setText(f"{layout_name} · 방금 고른 사진으로 비교해 보세요")
         for frame in frames:
             frame_id = str(frame["id"])
             card = FrameDesignCard(
                 frame_id,
                 str(frame.get("display_name", frame_id)),
-                Path(frame["path"]),
+                previews.get(frame_id, QPixmap()),
             )
             card.clicked.connect(self.select_frame)
             self.card_layout.addWidget(card, 1)
             self.cards[frame_id] = card
         self.select_frame(default_frame_id)
+
+    def reset(self) -> None:
+        while self.card_layout.count():
+            item = self.card_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self.cards = {}
+        self.selected_frame_id = ""
+        self.subtitle.clear()
+        self.capture_button.setEnabled(False)
 
     def select_frame(self, frame_id: str) -> None:
         if frame_id not in self.cards:

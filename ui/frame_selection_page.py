@@ -24,11 +24,11 @@ class LayoutThumbnail(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         sheet = QRectF(24, 8, self.width() - 48, self.height() - 16)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#eeeeef"))
+        painter.setBrush(QColor("#ededed"))
         painter.drawRoundedRect(sheet, 7, 7)
 
         inner = sheet.adjusted(10, 12, -10, -26)
-        painter.setBrush(QColor("#a8a8ad"))
+        painter.setBrush(QColor("#8b8b8b"))
         if self.layout_id == "grid_2x2":
             gap = 6
             cell_width = (inner.width() - gap) / 2
@@ -46,33 +46,36 @@ class LayoutThumbnail(QWidget):
                         3,
                     )
         else:
-            gap = 5
+            center_gap = 10
+            strip_width = (inner.width() - center_gap) / 2
+            gap = 4
             cell_height = (inner.height() - gap * 3) / 4
-            for row in range(4):
-                painter.drawRoundedRect(
-                    QRectF(
-                        inner.left(),
-                        inner.top() + row * (cell_height + gap),
-                        inner.width(),
-                        cell_height,
-                    ),
-                    3,
-                    3,
-                )
-
-        painter.setPen(QPen(QColor("#55555b"), 2))
-        painter.drawLine(
-            int(sheet.left() + 12),
-            int(sheet.bottom() - 13),
-            int(sheet.right() - 12),
-            int(sheet.bottom() - 13),
-        )
+            for column in range(2):
+                left = inner.left() + column * (strip_width + center_gap)
+                for row in range(4):
+                    painter.drawRoundedRect(
+                        QRectF(
+                            left,
+                            inner.top() + row * (cell_height + gap),
+                            strip_width,
+                            cell_height,
+                        ),
+                        2,
+                        2,
+                    )
+            cut_pen = QPen(QColor("#777777"), 1)
+            cut_pen.setStyle(Qt.PenStyle.DashLine)
+            painter.setPen(cut_pen)
+            center_x = sheet.center().x()
+            painter.drawLine(
+                int(center_x), int(sheet.top() + 8), int(center_x), int(sheet.bottom() - 8)
+            )
 
 
 class LayoutCard(QFrame):
     clicked = Signal(str)
 
-    def __init__(self, layout_id: str, title: str, description: str) -> None:
+    def __init__(self, layout_id: str, title: str) -> None:
         super().__init__()
         self.layout_id = layout_id
         self.setObjectName("layoutCard")
@@ -88,15 +91,10 @@ class LayoutCard(QFrame):
         title_label = QLabel(title)
         title_label.setObjectName("cardTitle")
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        description_label = QLabel(description)
-        description_label.setObjectName("cardDescription")
-        description_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        description_label.setWordWrap(True)
-        for child in (title_label, description_label):
+        for child in (title_label,):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(thumbnail, 1)
         layout.addWidget(title_label)
-        layout.addWidget(description_label)
 
     def set_selected(self, selected: bool) -> None:
         self.setProperty("cardSelected", selected)
@@ -124,27 +122,19 @@ class FrameSelectionPage(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.selected_layout_id = "grid_2x2"
+        self.selected_layout_id: str | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(70, 38, 70, 42)
         layout.setSpacing(22)
 
-        title = QLabel("프레임을 선택해 주세요")
+        title = QLabel("사진 구성을 선택해 주세요")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle = QLabel("사진 배치를 선택한 뒤 실제 프레임 디자인을 고릅니다")
-        subtitle.setObjectName("subtitle")
-        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
         cards = QHBoxLayout()
         cards.setSpacing(30)
         self.cards = {
-            "grid_2x2": LayoutCard(
-                "grid_2x2", "2×2 4컷", "같은 크기의 사진을 2행 2열로 배치"
-            ),
-            "vertical_strip": LayoutCard(
-                "vertical_strip", "세로 4컷", "사진 네 장을 위에서 아래로 배치"
-            ),
+            "grid_2x2": LayoutCard("grid_2x2", "2×2 4컷"),
+            "vertical_strip": LayoutCard("vertical_strip", "세로 4컷"),
         }
         for card in self.cards.values():
             card.clicked.connect(self.select_layout)
@@ -154,19 +144,23 @@ class FrameSelectionPage(QWidget):
         back_button = QPushButton("뒤로")
         back_button.setObjectName("secondary")
         back_button.clicked.connect(self.back_requested)
-        self.capture_button = QPushButton("다음: 디자인 선택")
+        self.capture_button = QPushButton("다음")
         self.capture_button.clicked.connect(self._request_capture)
         buttons.addWidget(back_button, 1)
         buttons.addWidget(self.capture_button, 2)
 
         layout.addWidget(title)
-        layout.addWidget(subtitle)
         layout.addLayout(cards, 1)
         layout.addLayout(buttons)
-        self.select_layout(self.selected_layout_id)
+        self.reset_selection()
 
-    def reset_selection(self, layout_id: str = "grid_2x2") -> None:
-        self.select_layout(layout_id)
+    def reset_selection(self, layout_id: str | None = None) -> None:
+        self.selected_layout_id = None
+        for card in self.cards.values():
+            card.set_selected(False)
+        self.capture_button.setEnabled(False)
+        if layout_id is not None:
+            self.select_layout(layout_id)
 
     def select_layout(self, layout_id: str) -> None:
         if layout_id not in self.cards:
@@ -174,6 +168,8 @@ class FrameSelectionPage(QWidget):
         self.selected_layout_id = layout_id
         for card_id, card in self.cards.items():
             card.set_selected(card_id == layout_id)
+        self.capture_button.setEnabled(True)
 
     def _request_capture(self) -> None:
-        self.capture_requested.emit(self.selected_layout_id)
+        if self.selected_layout_id is not None:
+            self.capture_requested.emit(self.selected_layout_id)

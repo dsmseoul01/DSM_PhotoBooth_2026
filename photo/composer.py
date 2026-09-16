@@ -95,6 +95,22 @@ class PhotoComposer:
             target_size=preview_size,
         )
 
+    def render_neutral_preview(
+        self,
+        source_paths: list[Path],
+        layout_id: str,
+        preview_size: tuple[int, int] = (360, 540),
+    ) -> Image.Image:
+        """Render the selected layout without implying a decorative frame choice."""
+        return self.render_image(
+            source_paths,
+            layout_id,
+            None,
+            allow_partial=True,
+            target_size=preview_size,
+            apply_decorative_frame=False,
+        )
+
     def render_image(
         self,
         source_paths: list[Path],
@@ -103,6 +119,7 @@ class PhotoComposer:
         *,
         allow_partial: bool,
         target_size: tuple[int, int] | None = None,
+        apply_decorative_frame: bool = True,
     ) -> Image.Image:
         _, layout = self._layout(layout_id)
         slots = self._slots(layout)
@@ -116,7 +133,7 @@ class PhotoComposer:
         render_size = target_size or self.canvas_size
         if render_size[0] < 1 or render_size[1] < 1:
             raise CompositionError("미리보기 크기가 올바르지 않습니다.")
-        background = "#4a4a4f" if allow_partial else layout.get(
+        background = "#3f3f3f" if allow_partial else layout.get(
             "background_color", "#ffffff"
         )
         canvas = Image.new("RGBA", render_size, background)
@@ -154,9 +171,13 @@ class PhotoComposer:
                     )
                     fitted.close()
 
-            frame_applied = self._apply_frame(
-                canvas, layout, frame_id, render_size
-            )
+            frame_applied = False
+            if apply_decorative_frame:
+                frame_applied = self._apply_frame(
+                    canvas, layout, frame_id, render_size
+                )
+            else:
+                self._draw_neutral_layout(canvas, layout, render_size)
             if not frame_applied and render_size == self.canvas_size:
                 for offset_x, offset_y in self._copy_offsets(layout):
                     self._draw_footer(canvas, layout, offset_x, offset_y)
@@ -171,6 +192,26 @@ class PhotoComposer:
         finally:
             for source in prepared_sources:
                 source.close()
+
+    def _draw_neutral_layout(
+        self,
+        canvas: Image.Image,
+        layout: dict[str, Any],
+        render_size: tuple[int, int],
+    ) -> None:
+        """Draw subtle slot boundaries using the exact configured layout geometry."""
+        scale_x = render_size[0] / self.canvas_size[0]
+        scale_y = render_size[1] / self.canvas_size[1]
+        draw = ImageDraw.Draw(canvas)
+        for offset_x, offset_y in self._copy_offsets(layout):
+            for x, y, width, height in self._slots(layout):
+                rectangle = (
+                    round((x + offset_x) * scale_x),
+                    round((y + offset_y) * scale_y),
+                    round((x + offset_x + width) * scale_x) - 1,
+                    round((y + offset_y + height) * scale_y) - 1,
+                )
+                draw.rectangle(rectangle, outline="#b3b3b3", width=1)
 
     def layout_display_name(self, layout_id: str) -> str:
         _, layout = self._layout(layout_id)

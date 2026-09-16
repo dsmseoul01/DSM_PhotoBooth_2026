@@ -33,6 +33,7 @@ from ui.styles import APP_STYLE
 from ui.waiting_page import WaitingPage
 from workers.capture_worker import CaptureWorker
 from workers.compose_worker import ComposeWorker
+from workers.frame_preview_worker import FramePreviewWorker
 from workers.print_worker import PrintWorker
 
 
@@ -47,11 +48,16 @@ class MainWindow(QMainWindow):
         self._print_worker: PrintWorker | None = None
         self._compose_thread: QThread | None = None
         self._compose_worker: ComposeWorker | None = None
+        self._frame_preview_thread: QThread | None = None
+        self._frame_preview_worker: FramePreviewWorker | None = None
         self._pending_result_path: Path | None = None
         self._pending_selection_paths: list[Path] = []
         self._pending_capture_error = ""
         self._pending_compose_result: Path | None = None
         self._pending_compose_error = ""
+        self._pending_frame_previews: dict[str, bytes] = {}
+        self._pending_frame_preview_error = ""
+        self._selected_photo_paths: list[Path] = []
         self._pending_print_success = False
         self._pending_print_error = ""
         self._current_result_path: Path | None = None
@@ -60,9 +66,7 @@ class MainWindow(QMainWindow):
         self._printed_current_result = False
         self._return_home_after_capture = False
         self._selected_layout_id = config.default_layout_id
-        self._selected_frame_id = config.default_frame_id_for(
-            config.default_layout_id
-        )
+        self._selected_frame_id = ""
         self._session_manager = SessionManager(config.session_directory)
         self._settings_store = OperatorSettingsStore(config.operator_settings_path)
         self._camera = self._make_camera()
@@ -104,22 +108,22 @@ class MainWindow(QMainWindow):
         self.admin_page.save_requested.connect(self._save_operator_settings)
         self.frame_selection_page.back_requested.connect(self.show_waiting)
         self.frame_selection_page.capture_requested.connect(
-            self.show_frame_design_selection
+            self.start_capture
         )
         self.frame_design_page.back_requested.connect(
-            self.show_selected_layout_selection
+            self.show_photo_selection
         )
         self.frame_design_page.capture_requested.connect(
-            self.start_capture_for_design
+            self.start_final_composition
         )
         self.shooting_page.home_requested.connect(self._request_capture_home)
         self.photo_selection_page.selection_confirmed.connect(
-            self.start_selected_composition
+            self.prepare_frame_design_previews
         )
         self.photo_selection_page.selection_changed.connect(
             self._update_selection_preview
         )
-        self.result_page.retake_requested.connect(self.show_frame_selection)
+        self.result_page.retake_requested.connect(self.return_home_after_result)
         self.result_page.print_requested.connect(self.start_print)
         self._connect_camera()
         self._connect_printer()
@@ -181,7 +185,7 @@ class MainWindow(QMainWindow):
     def show_frame_selection(self) -> None:
         if self._is_busy():
             return
-        self.frame_selection_page.reset_selection(self.config.default_layout_id)
+        self.frame_selection_page.reset_selection()
         self.stack.setCurrentWidget(self.frame_selection_page)
 
     @Slot()
@@ -191,37 +195,22 @@ class MainWindow(QMainWindow):
         self.frame_selection_page.reset_selection(self._selected_layout_id)
         self.stack.setCurrentWidget(self.frame_selection_page)
 
-    @Slot(str)
-    def show_frame_design_selection(self, layout_id: str) -> None:
-        if self._is_busy():
+    @Slot()
+    def show_photo_selection(self) -> None:
+        if self._is_busy() or self.photo_selection_page.model is None:
             return
-        try:
-            frames = self.config.frames_for(layout_id)
-            default_frame_id = self.config.default_frame_id_for(layout_id)
-            if not frames:
-                raise ValueError("선택할 프레임 디자인이 없습니다.")
-            self._selected_layout_id = layout_id
-            self.frame_design_page.set_frames(
-                str(self.config.layout_for(layout_id).get("display_name", layout_id)),
-                frames,
-                default_frame_id,
-            )
-            self.stack.setCurrentWidget(self.frame_design_page)
-        except Exception:
-            self._logger.exception("프레임 디자인 화면 준비 실패: %s", layout_id)
-            self.waiting_page.show_error(
-                "프레임 디자인을 불러오지 못했습니다. 관리자에게 알려 주세요."
-            )
-            self.stack.setCurrentWidget(self.waiting_page)
-
-    @Slot(str)
-    def start_capture_for_design(self, frame_id: str) -> None:
-        self.start_capture(self._selected_layout_id, frame_id)
+        self.photo_selection_page.set_busy(False)
+        self.stack.setCurrentWidget(self.photo_selection_page)
 
     def _is_busy(self) -> bool:
         return any(
             thread is not None
-            for thread in (self._thread, self._compose_thread, self._print_thread)
+            for thread in (
+                self._thread,
+                self._frame_preview_thread,
+                self._compose_thread,
+                self._print_thread,
+            )
         )
 
     @Slot()
@@ -277,27 +266,23 @@ class MainWindow(QMainWindow):
             self._logger.exception("관리자 설정 저장 실패")
             self.admin_page.show_error("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
 
-    def start_capture(
-        self, layout_id: str | None = None, frame_id: str | None = None
-    ) -> None:
+    @Slot(str)
+    def start_capture(self, layout_id: str | None = None) -> None:
         if self._is_busy():
             return
         selected_layout_id = layout_id or self.frame_selection_page.selected_layout_id
+        if selected_layout_id is None:
+            return
         try:
             self.config.layout_for(selected_layout_id)
-            selected_frame_id = frame_id or self.config.default_frame_id_for(
-                selected_layout_id
-            )
-            self.config.frame_for(selected_layout_id, selected_frame_id)
         except ValueError:
-            self._logger.exception(
-                "지원하지 않는 레이아웃/프레임 선택: %s/%s",
-                selected_layout_id,
-                frame_id,
-            )
+            self._logger.exception("지원하지 않는 레이아웃 선택: %s", selected_layout_id)
             return
         self._selected_layout_id = selected_layout_id
-        self._selected_frame_id = selected_frame_id
+        self._selected_frame_id = ""
+        self._selected_photo_paths = []
+        self.frame_design_page.reset()
+        self.photo_selection_page.reset()
         self._return_home_after_capture = False
         self._pending_result_path = None
         self._pending_selection_paths = []
@@ -393,10 +378,9 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def _update_selection_preview(self, selected_paths: object) -> None:
         try:
-            preview = self._composer.render_preview(
+            preview = self._composer.render_neutral_preview(
                 [Path(path) for path in selected_paths],
                 self._selected_layout_id,
-                self._selected_frame_id,
             )
             try:
                 data = BytesIO()
@@ -411,13 +395,95 @@ class MainWindow(QMainWindow):
             self.photo_selection_page.set_preview(QPixmap())
 
     @Slot(object)
-    def start_selected_composition(self, selected_paths: object) -> None:
+    def prepare_frame_design_previews(self, selected_paths: object) -> None:
         if self._is_busy() or self._current_session is None:
             return
         paths = [Path(path) for path in selected_paths]
         if len(paths) != self.config.photo_count:
             return
-        self.photo_selection_page.set_busy(True)
+        try:
+            frames = self.config.frames_for(self._selected_layout_id)
+            if not frames:
+                raise ValueError("선택할 프레임 디자인이 없습니다.")
+        except Exception:
+            self._logger.exception("프레임 디자인 정보 준비 실패")
+            self.photo_selection_page.set_busy(False)
+            return
+        self._selected_photo_paths = paths
+        self.photo_selection_page.set_busy(True, "프레임 디자인을 준비하고 있습니다…")
+        self._pending_frame_previews = {}
+        self._pending_frame_preview_error = ""
+
+        thread = QThread(self)
+        worker = FramePreviewWorker(
+            self._composer,
+            paths,
+            self._selected_layout_id,
+            frames,
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_frame_previews_completed)
+        worker.failed.connect(self._on_frame_previews_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._on_frame_preview_thread_finished)
+        thread.finished.connect(thread.deleteLater)
+        self._frame_preview_thread = thread
+        self._frame_preview_worker = worker
+        thread.start()
+
+    @Slot(object)
+    def _on_frame_previews_completed(self, previews: object) -> None:
+        self._pending_frame_previews = dict(previews)
+
+    @Slot(str)
+    def _on_frame_previews_failed(self, message: str) -> None:
+        self._pending_frame_preview_error = message
+
+    @Slot()
+    def _on_frame_preview_thread_finished(self) -> None:
+        self._frame_preview_thread = None
+        self._frame_preview_worker = None
+        if not self._pending_frame_previews:
+            self._logger.error(
+                "프레임 디자인 미리보기 실패: %s", self._pending_frame_preview_error
+            )
+            self.photo_selection_page.set_busy(False)
+            return
+        pixmaps: dict[str, QPixmap] = {}
+        for frame_id, data in self._pending_frame_previews.items():
+            pixmap = QPixmap()
+            pixmap.loadFromData(data, "PNG")
+            pixmaps[frame_id] = pixmap
+        frames = self.config.frames_for(self._selected_layout_id)
+        self.frame_design_page.set_frames(
+            str(
+                self.config.layout_for(self._selected_layout_id).get(
+                    "display_name", self._selected_layout_id
+                )
+            ),
+            frames,
+            pixmaps,
+            self.config.default_frame_id_for(self._selected_layout_id),
+        )
+        self._pending_frame_previews = {}
+        self._pending_frame_preview_error = ""
+        self.stack.setCurrentWidget(self.frame_design_page)
+
+    @Slot(str)
+    def start_final_composition(self, frame_id: str) -> None:
+        if self._is_busy() or self._current_session is None:
+            return
+        paths = list(self._selected_photo_paths)
+        if len(paths) != self.config.photo_count:
+            return
+        try:
+            self.config.frame_for(self._selected_layout_id, frame_id)
+        except ValueError:
+            return
+        self._selected_frame_id = frame_id
+        self.frame_design_page.capture_button.setEnabled(False)
         self._pending_compose_result = None
         self._pending_compose_error = ""
 
@@ -427,7 +493,7 @@ class MainWindow(QMainWindow):
             paths,
             self._current_session.result_path,
             self._selected_layout_id,
-            self._selected_frame_id,
+            frame_id,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
@@ -460,6 +526,7 @@ class MainWindow(QMainWindow):
             self.waiting_page.show_error(
                 self._pending_compose_error or "사진 합성을 완료하지 못했습니다."
             )
+            self.frame_design_page.capture_button.setEnabled(True)
             self.stack.setCurrentWidget(self.waiting_page)
         self._pending_compose_error = ""
 
@@ -475,6 +542,34 @@ class MainWindow(QMainWindow):
             self._current_result_path, f"{layout_name} · {frame_name}"
         )
         self.stack.setCurrentWidget(self.result_page)
+
+    @Slot()
+    def return_home_after_result(self) -> None:
+        if self._is_busy():
+            return
+        self._logger.info(
+            "결과 화면에서 처음으로 복귀: session=%s, result=%s",
+            self._current_session.directory if self._current_session else "",
+            self._current_result_path or "",
+        )
+        self._current_result_path = None
+        self._current_session = None
+        self._selected_photo_paths = []
+        self._selected_frame_id = ""
+        self._printed_current_result = False
+        self._current_print_copies = 1
+        self._pending_result_path = None
+        self._pending_selection_paths = []
+        self._pending_capture_error = ""
+        self._pending_compose_result = None
+        self._pending_compose_error = ""
+        self._pending_frame_previews = {}
+        self._pending_frame_preview_error = ""
+        self.frame_selection_page.reset_selection()
+        self.frame_design_page.reset()
+        self.photo_selection_page.reset()
+        self.result_page.reset()
+        self.show_waiting()
 
     @Slot()
     def _request_capture_home(self) -> None:
@@ -577,6 +672,12 @@ class MainWindow(QMainWindow):
             self._compose_thread.quit()
             if not self._compose_thread.wait(3000):
                 self._logger.error("합성 작업이 제한 시간 안에 종료되지 않음")
+                event.ignore()
+                return
+        if self._frame_preview_thread is not None:
+            self._frame_preview_thread.quit()
+            if not self._frame_preview_thread.wait(3000):
+                self._logger.error("프레임 미리보기 작업이 제한 시간 안에 종료되지 않음")
                 event.ignore()
                 return
         self._camera.disconnect()

@@ -1,7 +1,7 @@
 APP_STYLE = """
 QWidget {
-    background: #0a0a0b;
-    color: #f4f4f4;
+    background: #171717;
+    color: #f5f5f5;
     font-family: "Malgun Gothic";
 }
 QLabel { background: transparent; }
@@ -10,22 +10,23 @@ QLabel#title {
     font-weight: 800;
     letter-spacing: 3px;
 }
-QLabel#subtitle { font-size: 22px; color: #a1a1a6; }
+QLabel#subtitle { font-size: 22px; color: #a3a3a3; }
 QLabel#sideCountdown { font-size: 128px; font-weight: 900; color: #f5c542; }
-QLabel#progressCaption { font-size: 15px; color: #85858b; }
-QLabel#sideProgress { font-size: 34px; font-weight: 800; color: #f4f4f4; }
+QLabel#progressCaption { font-size: 18px; color: #a3a3a3; }
+QLabel#sideProgress { font-size: 42px; font-weight: 900; color: #f5f5f5; }
 QLabel#preview {
-    background: #050505;
-    border: 2px solid #2c2c30;
+    background: #111111;
+    border: 2px solid #333333;
     border-radius: 18px;
-    color: #77777d;
+    color: #737373;
 }
 QFrame#preview {
-    background: #050505;
-    border: 2px solid #2c2c30;
+    background: #111111;
+    border: 2px solid #333333;
     border-radius: 18px;
 }
-QLabel#previewPlaceholder { color: #77777d; font-size: 20px; }
+QLabel#previewPlaceholder { color: #737373; font-size: 20px; }
+QLabel#resultPreview { background: transparent; color: #737373; }
 QPushButton {
     min-height: 64px;
     padding: 8px 30px;
@@ -37,95 +38,95 @@ QPushButton {
     font-weight: 800;
 }
 QPushButton:hover { background: #ffffff; }
-QPushButton:pressed { background: #d5d5d7; }
-QPushButton:disabled { background: #3a3a3e; color: #85858b; }
-QPushButton#secondary { background: #29292d; color: #eeeeef; }
-QPushButton#secondary:hover { background: #35353a; }
+QPushButton:pressed { background: #d4d4d4; }
+QPushButton:disabled { background: #3a3a3a; color: #858585; }
+QPushButton#secondary { background: #303030; color: #eeeeee; }
+QPushButton#secondary:hover { background: #3a3a3a; }
 QPushButton#adminButton {
     min-height: 30px;
     padding: 3px 12px;
-    border: 1px solid #2c2c30;
+    border: 1px solid #333333;
     border-radius: 8px;
-    background: #111113;
-    color: #77777d;
+    background: #1c1c1c;
+    color: #777777;
     font-size: 13px;
     font-weight: 500;
 }
 QPushButton#quietButton {
     min-height: 46px;
     padding: 2px 12px;
-    border: 1px solid #303034;
+    border: 1px solid #363636;
     border-radius: 10px;
-    background: #111113;
-    color: #8f8f95;
+    background: #1c1c1c;
+    color: #8f8f8f;
     font-size: 15px;
     font-weight: 600;
 }
-QLabel#statusOk { color: #c9c9cc; font-size: 18px; }
-QLabel#statusBad { color: #8d8d92; font-size: 18px; }
+QLabel#statusOk { color: #c9c9c9; font-size: 18px; }
+QLabel#statusBad { color: #8d8d8d; font-size: 18px; }
 QLabel#error {
-    background: #242427;
+    background: #242424;
     color: #f0f0f1;
-    border: 1px solid #4a4a50;
+    border: 1px solid #4a4a4a;
     border-radius: 10px;
     padding: 14px;
     font-size: 17px;
 }
 QFrame#layoutCard {
-    background: #151517;
-    border: 3px solid #303034;
+    background: #222222;
+    border: 3px solid #3a3a3a;
     border-radius: 20px;
 }
-QFrame#layoutCard:hover { border-color: #77777d; }
+QFrame#layoutCard:hover { border-color: #777777; }
 QFrame#layoutCard[cardSelected="true"] {
-    background: #1d1d20;
+    background: #292929;
     border-color: #ffffff;
 }
 QFrame#frameDesignCard {
-    background: #151517;
-    border: 3px solid #303034;
+    background: #222222;
+    border: 3px solid #3a3a3a;
     border-radius: 18px;
 }
-QFrame#frameDesignCard:hover { border-color: #77777d; }
+QFrame#frameDesignCard:hover { border-color: #777777; }
 QFrame#frameDesignCard[cardSelected="true"] {
-    background: #1d1d20;
+    background: #292929;
     border-color: #ffffff;
 }
 QLabel#frameDesignThumbnail {
-    background: #09090a;
+    background: #484848;
     border-radius: 10px;
-    color: #77777d;
+    color: #b0b0b0;
 }
 QLabel#designCheck { color: #ffffff; font-size: 16px; font-weight: 800; }
 QLabel#cardTitle { font-size: 26px; font-weight: 800; }
-QLabel#cardDescription { font-size: 16px; color: #a1a1a6; }
+QLabel#cardDescription { font-size: 16px; color: #a3a3a3; }
 QLabel#printStatus { min-height: 28px; color: #f4f4f4; font-size: 18px; }
 QWidget#settingsPanel {
-    background: #151517;
-    border: 1px solid #303034;
+    background: #222222;
+    border: 1px solid #3a3a3a;
     border-radius: 18px;
 }
-QWidget#settingsPanel QLabel { font-size: 20px; color: #d7d7da; }
+QWidget#settingsPanel QLabel { font-size: 20px; color: #d7d7d7; }
 QSpinBox {
     min-height: 54px;
     min-width: 150px;
     padding: 0 14px;
-    border: 1px solid #444449;
+    border: 1px solid #444444;
     border-radius: 10px;
-    background: #0f0f11;
+    background: #1b1b1b;
     color: #ffffff;
     font-size: 22px;
     font-weight: 700;
 }
-QLabel#settingsNote { color: #8f8f95; font-size: 16px; }
+QLabel#settingsNote { color: #8f8f8f; font-size: 16px; }
 QFrame#photoChoiceCard {
-    background: #151517;
-    border: 2px solid #303034;
+    background: #222222;
+    border: 2px solid #3a3a3a;
     border-radius: 14px;
 }
-QFrame#photoChoiceCard:hover { border-color: #77777d; }
+QFrame#photoChoiceCard:hover { border-color: #777777; }
 QFrame#photoChoiceCard[photoSelected="true"] { border-color: #ffffff; }
-QLabel#photoThumbnail { background: #09090a; border-radius: 8px; }
+QLabel#photoThumbnail { background: #111111; border-radius: 8px; }
 QLabel#selectionBadge {
     min-height: 30px;
     border-radius: 8px;
@@ -134,23 +135,23 @@ QLabel#selectionBadge {
     font-size: 17px;
     font-weight: 900;
 }
-QLabel#selectionStatus { color: #d0d0d3; font-size: 18px; }
-QLabel#previewTitle { color: #d0d0d3; font-size: 18px; font-weight: 700; }
+QLabel#selectionStatus { color: #d0d0d0; font-size: 18px; }
+QLabel#previewTitle { color: #d0d0d0; font-size: 18px; font-weight: 700; }
 QLabel#finalFramePreview {
-    background: #111113;
-    border: 2px solid #303034;
+    background: #222222;
+    border: 2px solid #3a3a3a;
     border-radius: 14px;
-    color: #85858b;
+    color: #858585;
     padding: 8px;
 }
-QLabel#copyTitle { color: #a1a1a6; font-size: 17px; }
+QLabel#copyTitle { color: #a3a3a3; font-size: 17px; }
 QLabel#copyCount { min-width: 52px; color: #ffffff; font-size: 28px; font-weight: 800; }
 QPushButton#copyButton {
-    min-width: 64px;
-    max-width: 64px;
-    min-height: 58px;
+    min-width: 72px;
+    max-width: 72px;
+    min-height: 66px;
     padding: 0;
     border-radius: 12px;
-    font-size: 26px;
+    font-size: 30px;
 }
 """

@@ -62,6 +62,17 @@ def select_photos_and_finish(
     assert not page._preview_pixmap.isNull()
     assert page.confirm_button.isEnabled()
     page.confirm_button.click()
+    wait_until(app, lambda: window.stack.currentWidget() is window.frame_design_page)
+    assert len(window.frame_design_page.cards) == 4
+    assert window._selected_photo_paths == [page.model.photos[index] for index in order]
+    assert all(
+        not card.source_preview.isNull()
+        for card in window.frame_design_page.cards.values()
+    )
+    assert window._current_session is not None
+    assert not window._current_session.result_path.exists()
+    window.frame_design_page.select_frame("retreat")
+    window.frame_design_page.capture_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
 
 
@@ -76,17 +87,13 @@ def test_full_gui_capture_and_mock_print_flow(
     window.waiting_page.start_button.click()
     app.processEvents()
     assert window.stack.currentWidget() is window.frame_selection_page
-    assert window.frame_selection_page.selected_layout_id == "grid_2x2"
-    assert window.frame_selection_page.cards["grid_2x2"].property("cardSelected")
+    assert window.frame_selection_page.selected_layout_id is None
+    assert not window.frame_selection_page.capture_button.isEnabled()
 
     window.frame_selection_page.select_layout(layout_id)
     assert window.frame_selection_page.cards[layout_id].property("cardSelected")
+    assert window.frame_selection_page.capture_button.isEnabled()
     window.frame_selection_page.capture_button.click()
-    app.processEvents()
-    assert window.stack.currentWidget() is window.frame_design_page
-    assert len(window.frame_design_page.cards) == 4
-    window.frame_design_page.select_frame("retreat")
-    window.frame_design_page.capture_button.click()
     select_photos_and_finish(app, window)
 
     results = list((tmp_path / "sessions").glob("*/result.jpg"))
@@ -204,6 +211,9 @@ def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> No
     assert page.confirm_button.isEnabled()
 
     page.confirm_button.click()
+    wait_until(app, lambda: window.stack.currentWidget() is window.frame_design_page)
+    window.frame_design_page.select_frame("basic_1")
+    window.frame_design_page.capture_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
     assert list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(originals) == 6
@@ -214,7 +224,7 @@ def test_four_captures_always_require_order_selection(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow(fast_config(tmp_path))
 
-    window.start_capture("grid_2x2", "basic_2")
+    window.start_capture("grid_2x2")
     wait_until(
         app, lambda: window.stack.currentWidget() is window.photo_selection_page
     )
@@ -226,7 +236,7 @@ def test_four_captures_always_require_order_selection(tmp_path: Path) -> None:
     window.close()
 
 
-def test_retake_creates_a_new_session(tmp_path: Path) -> None:
+def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow(fast_config(tmp_path))
 
@@ -237,7 +247,13 @@ def test_retake_creates_a_new_session(tmp_path: Path) -> None:
 
     window.result_page.retake_button.click()
     app.processEvents()
-    assert window.stack.currentWidget() is window.frame_selection_page
+    assert window.stack.currentWidget() is window.waiting_page
+    assert first_result is not None and first_result.is_file()
+    assert window.frame_selection_page.selected_layout_id is None
+    assert not window.frame_selection_page.capture_button.isEnabled()
+    assert window.photo_selection_page.model is None
+    assert window.frame_design_page.selected_frame_id == ""
+    window.show_frame_selection()
     window.start_capture("vertical_strip")
     select_photos_and_finish(app, window)
 

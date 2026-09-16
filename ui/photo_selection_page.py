@@ -96,7 +96,7 @@ class PhotoSelectionPage(QWidget):
         self.grid.setHorizontalSpacing(16)
         self.grid.setVerticalSpacing(14)
         preview_panel = QVBoxLayout()
-        preview_title = QLabel("최종 프레임 미리보기")
+        preview_title = QLabel("사진 배치 미리보기")
         preview_title.setObjectName("previewTitle")
         preview_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.final_preview = QLabel("사진을 순서대로 선택해 주세요")
@@ -141,11 +141,27 @@ class PhotoSelectionPage(QWidget):
         self.model.toggle(index)
         self._refresh_selection()
 
-    def set_busy(self, busy: bool) -> None:
+    def set_busy(self, busy: bool, message: str = "선택한 사진을 준비하고 있습니다…") -> None:
         self.grid_host.setEnabled(not busy)
         if busy:
             self.confirm_button.setEnabled(False)
-            self.selection_status.setText("선택한 사진을 합성하고 있습니다…")
+            self.selection_status.setText(message)
+        else:
+            self._refresh_selection()
+
+    def reset(self) -> None:
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self.model = None
+        self.cards = []
+        self._preview_pixmap = QPixmap()
+        self.final_preview.setPixmap(QPixmap())
+        self.final_preview.setText("사진을 순서대로 선택해 주세요")
+        self.selection_status.setText("0 / 4 선택")
+        self.confirm_button.setEnabled(False)
+        self.grid_host.setEnabled(True)
 
     def _refresh_selection(self) -> None:
         if self.model is None:

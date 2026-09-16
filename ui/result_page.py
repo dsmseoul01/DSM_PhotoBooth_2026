@@ -26,7 +26,7 @@ class ResultPage(QWidget):
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview = QLabel("결과 이미지")
-        self.preview.setObjectName("preview")
+        self.preview.setObjectName("resultPreview")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setMinimumSize(320, 420)
 
@@ -58,7 +58,7 @@ class ResultPage(QWidget):
         copy_controls.addStretch(1)
 
         buttons = QHBoxLayout()
-        self.retake_button = QPushButton("다시 찍기")
+        self.retake_button = QPushButton("처음으로")
         self.retake_button.setObjectName("secondary")
         self.retake_button.clicked.connect(self.retake_requested)
         self.print_button = QPushButton("인쇄하기")
@@ -73,6 +73,16 @@ class ResultPage(QWidget):
         layout.addWidget(self.print_status)
         layout.addLayout(buttons)
         self._update_copy_controls()
+
+    def reset(self) -> None:
+        self._pixmap = QPixmap()
+        self._result_path = None
+        self.preview.setPixmap(QPixmap())
+        self.preview.setText("결과 이미지")
+        self.status_label.setText("사진이 안전하게 저장되었습니다")
+        self.print_status.clear()
+        self.selected_print_copies = 1
+        self.set_actions_enabled(True)
 
     def set_result(self, path: Path, layout_name: str) -> None:
         pixmap = QPixmap(str(path))
