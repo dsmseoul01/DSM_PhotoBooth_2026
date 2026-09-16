@@ -7,16 +7,18 @@ from pathlib import Path
 from typing import Callable
 
 import pytest
+from PIL import Image
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor, QPixmap  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from core.config import load_config  # noqa: E402
 from core.operator_settings import OperatorSettings, OperatorSettingsStore  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402
 from ui.frame_design_page import FrameDesignPage  # noqa: E402
+from ui.photo_selection_page import PhotoSelectionPage  # noqa: E402
 from ui.result_page import ResultPage  # noqa: E402
 from ui.shooting_page import ShootingPage  # noqa: E402
 
@@ -98,11 +100,15 @@ def test_full_gui_capture_and_mock_print_flow(
     assert window.frame_selection_page.cards[layout_id].property("cardSelected")
     assert window.frame_selection_page.capture_button.isEnabled()
     window.frame_selection_page.capture_button.click()
+    assert window._camera.is_live_view_active()
     select_photos_and_finish(app, window)
 
     results = list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(results) == 1
     assert window._thread is None
+    assert not window._camera.is_live_view_active()
+    assert window._camera.live_view_start_count == 1
+    assert window._camera.live_view_stop_count == 1
     assert not window.result_page._pixmap.isNull()
     assert window.result_page._pixmap.width() == 1200
     assert window.result_page._pixmap.height() == 1800
@@ -141,6 +147,68 @@ def test_shooting_page_labels_capture_progress() -> None:
     assert page.progress_caption.text() == "촬영 횟수"
     assert page.progress.text() == "2 / 4"
     assert page.countdown.text() == "5"
+
+
+def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(fast_config(tmp_path))
+    result_path = tmp_path / "sessions" / "session-1" / "result.jpg"
+    result_path.parent.mkdir(parents=True)
+    result_path.write_bytes(b"result")
+    assert window._contact_repository is not None
+    window._contact_repository.save_request(
+        "session-1",
+        result_path,
+        ["010-1111-2222", "010-3333-4444"],
+    )
+
+    assert window.open_admin_with_pin(window.config.admin_pin)
+    assert window.admin_page.contact_count_label.text() == "수집된 연락처 2건"
+    assert window.admin_page.contact_session_count_label.text() == (
+        "전달 신청 세션 1건"
+    )
+    assert window.result_page.receive_button.text() == "연락처로 받기"
+    assert window.result_page.receive_button.objectName() == "compactSecondary"
+    assert window.result_page.retake_button.text() == "처음으로"
+    assert window.result_page.print_button.text() == "인쇄하기"
+    window.close()
+
+
+def test_photo_cards_keep_geometry_and_show_order_badges(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    paths: list[Path] = []
+    for index in range(4):
+        path = tmp_path / f"photo_{index}.jpg"
+        Image.new("RGB", (900, 600), (50 * index, 80, 120)).save(path)
+        paths.append(path)
+    page = PhotoSelectionPage()
+    page.resize(1100, 800)
+    page.set_photos(paths)
+    page.show()
+    app.processEvents()
+    before = [(card.size(), card.pos()) for card in page.cards]
+
+    for index in (2, 0, 3, 1):
+        page.select_index(index)
+        app.processEvents()
+
+    after = [(card.size(), card.pos()) for card in page.cards]
+    assert before == after
+    assert [page.cards[index].badge.text() for index in (2, 0, 3, 1)] == [
+        "1",
+        "2",
+        "3",
+        "4",
+    ]
+    assert all(page.cards[index].selection_overlay.isVisible() for index in range(4))
+
+    page.select_index(0)
+    app.processEvents()
+    assert page.cards[2].badge.text() == "1"
+    assert page.cards[3].badge.text() == "2"
+    assert page.cards[1].badge.text() == "3"
+    assert before == [(card.size(), card.pos()) for card in page.cards]
+    page.close()
 
 
 def test_frame_design_page_keeps_large_cards_for_more_than_four_frames() -> None:
@@ -227,10 +295,10 @@ def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> No
     assert page.model is not None
     assert page.model.selected_indices == (4, 1, 5, 2)
     assert [page.cards[index].badge.text() for index in (4, 1, 5, 2)] == [
-        "✓  1",
-        "✓  2",
-        "✓  3",
-        "✓  4",
+        "1",
+        "2",
+        "3",
+        "4",
     ]
     page.select_index(3)
     assert page.model.selected_indices == (4, 1, 5, 2)
@@ -318,11 +386,18 @@ def test_capture_home_safely_cancels_and_returns_to_waiting(tmp_path: Path) -> N
         countdown_interval_ms=50,
     )
     window = MainWindow(config)
+    assert window.waiting_page.findChild(QLabel, "preview") is None
+    assert not window._camera.is_live_view_active()
+    assert window._camera.live_view_start_count == 0
     window.start_capture("grid_2x2")
+    assert window._camera.is_live_view_active()
+    assert window._camera.live_view_start_count == 1
 
     assert window.cancel_capture_and_return_home()
     wait_until(app, lambda: window._thread is None)
 
     assert window.stack.currentWidget() is window.waiting_page
     assert not window._return_home_after_capture
+    assert not window._camera.is_live_view_active()
+    assert window._camera.live_view_stop_count == 1
     window.close()

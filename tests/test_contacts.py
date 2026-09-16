@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import csv
 import sqlite3
 from pathlib import Path
 
@@ -73,4 +74,58 @@ def test_sqlite_repository_stores_one_session_with_multiple_contacts(
     assert rows == [
         ("session-1", "01012345678"),
         ("session-1", "01098765432"),
+    ]
+
+    stats = repository.get_stats()
+    assert stats.contact_count == 2
+    assert stats.session_count == 1
+
+
+def test_csv_export_has_bom_and_one_row_per_contact(tmp_path: Path) -> None:
+    repository = SQLiteContactRepository(tmp_path / "contact_requests.sqlite3")
+    result_path = tmp_path / "sessions" / "session-1" / "result.jpg"
+    result_path.parent.mkdir(parents=True)
+    result_path.write_bytes(b"result")
+    repository.save_request(
+        "session-1",
+        result_path,
+        ["010-1111-2222", "010-3333-4444"],
+    )
+    output_path = tmp_path / "contacts.csv"
+
+    exported = repository.export_csv(output_path)
+
+    raw = output_path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.reader(raw.decode("utf-8-sig").splitlines()))
+    assert rows[0] == [
+        "session_id",
+        "requested_at",
+        "phone_number",
+        "created_at",
+        "result_path",
+    ]
+    assert exported == 2
+    assert len(rows) == 3
+    assert [row[2] for row in rows[1:]] == ["01011112222", "01033334444"]
+
+
+def test_empty_database_exports_header_only(tmp_path: Path) -> None:
+    repository = SQLiteContactRepository(tmp_path / "contact_requests.sqlite3")
+    output_path = tmp_path / "empty.csv"
+
+    exported = repository.export_csv(output_path)
+
+    assert exported == 0
+    rows = list(
+        csv.reader(output_path.read_text(encoding="utf-8-sig").splitlines())
+    )
+    assert rows == [
+        [
+            "session_id",
+            "requested_at",
+            "phone_number",
+            "created_at",
+            "result_path",
+        ]
     ]

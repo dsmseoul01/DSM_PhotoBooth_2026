@@ -42,6 +42,19 @@ QPushButton:pressed { background: #d4d4d4; }
 QPushButton:disabled { background: #3a3a3a; color: #858585; }
 QPushButton#secondary { background: #303030; color: #eeeeee; }
 QPushButton#secondary:hover { background: #3a3a3a; }
+QPushButton#compactSecondary {
+    min-width: 190px;
+    max-width: 240px;
+    min-height: 48px;
+    padding: 4px 20px;
+    border: 1px solid #4a4a4a;
+    border-radius: 12px;
+    background: #292929;
+    color: #d5d5d5;
+    font-size: 18px;
+    font-weight: 700;
+}
+QPushButton#compactSecondary:hover { background: #353535; border-color: #707070; }
 QPushButton#adminButton {
     min-height: 30px;
     padding: 3px 12px;
@@ -120,6 +133,13 @@ QWidget#settingsPanel {
     border: 1px solid #3a3a3a;
     border-radius: 18px;
 }
+QWidget#contactStatsPanel {
+    background: #222222;
+    border: 1px solid #3a3a3a;
+    border-radius: 18px;
+}
+QLabel#contactStatsHeading { font-size: 25px; font-weight: 800; color: #ffffff; }
+QLabel#contactStat { font-size: 20px; color: #d0d0d0; }
 QWidget#settingsPanel QLabel { font-size: 20px; color: #d7d7d7; }
 QSpinBox {
     min-height: 54px;
@@ -139,14 +159,23 @@ QFrame#photoChoiceCard {
     border-radius: 14px;
 }
 QFrame#photoChoiceCard:hover { border-color: #777777; }
-QFrame#photoChoiceCard[photoSelected="true"] { border-color: #ffffff; }
+QFrame#photoChoiceCard[photoSelected="true"] { border-color: #d9d9d9; }
 QLabel#photoThumbnail { background: #111111; border-radius: 8px; }
-QLabel#selectionBadge {
-    min-height: 38px;
+QFrame#photoSelectionOverlay {
+    background: rgba(0, 0, 0, 68);
+    border: none;
     border-radius: 8px;
-    background: #ffffff;
-    color: #090909;
-    font-size: 22px;
+}
+QLabel#selectionBadge {
+    min-width: 42px;
+    min-height: 42px;
+    max-width: 42px;
+    max-height: 42px;
+    border: 2px solid #ffffff;
+    border-radius: 21px;
+    background: rgba(30, 30, 30, 220);
+    color: #ffffff;
+    font-size: 21px;
     font-weight: 900;
 }
 QLabel#selectionStatus { color: #d0d0d0; font-size: 18px; }
@@ -181,8 +210,7 @@ QPushButton#contactDeleteButton {
     color: #eeeeee;
     font-size: 18px;
 }
-QCheckBox#contactConsent { spacing: 14px; font-size: 18px; color: #d0d0d0; }
-QCheckBox#contactConsent::indicator { width: 30px; height: 30px; }
+QCheckBox#contactConsent { spacing: 18px; font-size: 18px; color: #e2e2e2; }
 QPushButton#copyButton {
     min-width: 72px;
     max-width: 72px;

@@ -23,6 +23,14 @@ class LayoutThumbnail(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         sheet = QRectF(24, 8, self.width() - 48, self.height() - 16)
+        if self.layout_id == "vertical_strip":
+            slim_width = sheet.width() * 0.46
+            sheet = QRectF(
+                sheet.center().x() - slim_width / 2,
+                sheet.top(),
+                slim_width,
+                sheet.height(),
+            )
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor("#ededed"))
         painter.drawRoundedRect(sheet, 7, 7)
@@ -46,8 +54,8 @@ class LayoutThumbnail(QWidget):
                         3,
                     )
         else:
-            strip_width = inner.width() * 0.62
-            strip_left = inner.center().x() - strip_width / 2
+            strip_width = inner.width()
+            strip_left = inner.left()
             gap = 5
             cell_height = (inner.height() - gap * 3) / 4
             for row in range(4):

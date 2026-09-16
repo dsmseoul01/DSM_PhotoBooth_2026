@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Qt, Slot
-from PySide6.QtGui import QCloseEvent, QKeyEvent, QPixmap
+from PySide6.QtCore import QThread, Qt, QUrl, Slot
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
+    QFileDialog,
     QInputDialog,
     QLineEdit,
     QMainWindow,
@@ -118,6 +120,8 @@ class MainWindow(QMainWindow):
         self.waiting_page.admin_requested.connect(self._request_admin_pin)
         self.admin_page.cancel_requested.connect(self.show_waiting)
         self.admin_page.save_requested.connect(self._save_operator_settings)
+        self.admin_page.export_contacts_requested.connect(self.export_contacts_csv)
+        self.admin_page.open_data_folder_requested.connect(self.open_data_folder)
         self.frame_selection_page.back_requested.connect(self.show_waiting)
         self.frame_selection_page.capture_requested.connect(
             self.start_capture
@@ -185,6 +189,7 @@ class MainWindow(QMainWindow):
     def show_waiting(self) -> None:
         if self._is_busy():
             return
+        self._stop_live_view()
         self.waiting_page.show_error("")
         self.waiting_page.set_camera_status(
             self._camera.is_connected(), self.config.mock_camera
@@ -250,8 +255,73 @@ class MainWindow(QMainWindow):
             self.config.capture_count,
             self.config.max_print_copies,
         )
+        self._refresh_contact_stats()
         self.stack.setCurrentWidget(self.admin_page)
         return True
+
+    def _refresh_contact_stats(self) -> None:
+        if self._contact_repository is None:
+            self.admin_page.set_contact_stats(0, 0)
+            return
+        try:
+            stats = self._contact_repository.get_stats()
+            self.admin_page.set_contact_stats(
+                stats.contact_count, stats.session_count
+            )
+        except Exception:
+            self._logger.exception("연락처 수집 현황 조회 실패")
+            self.admin_page.set_contact_stats(0, 0)
+
+    @Slot()
+    def export_contacts_csv(self) -> None:
+        if self._contact_repository is None:
+            QMessageBox.warning(
+                self, "CSV 내보내기", "연락처 저장소를 사용할 수 없습니다."
+            )
+            return
+        default_name = datetime.now().strftime(
+            "contact_requests_%Y-%m-%d_%H%M.csv"
+        )
+        default_path = self.config.contact_database_path.parent / default_name
+        selected_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "연락처 CSV 저장",
+            str(default_path),
+            "CSV 파일 (*.csv)",
+        )
+        if not selected_path:
+            return
+        output_path = Path(selected_path)
+        if output_path.suffix.lower() != ".csv":
+            output_path = output_path.with_suffix(".csv")
+        try:
+            row_count = self._contact_repository.export_csv(output_path)
+            QMessageBox.information(
+                self,
+                "내보내기 완료",
+                f"연락처 {row_count}건을 CSV로 저장했습니다.",
+            )
+        except Exception:
+            self._logger.exception("연락처 CSV 내보내기 실패")
+            QMessageBox.warning(
+                self, "내보내기 실패", "CSV 파일을 저장하지 못했습니다."
+            )
+
+    @Slot()
+    def open_data_folder(self) -> None:
+        try:
+            data_directory = self.config.contact_database_path.parent
+            data_directory.mkdir(parents=True, exist_ok=True)
+            opened = QDesktopServices.openUrl(
+                QUrl.fromLocalFile(str(data_directory.resolve()))
+            )
+            if not opened:
+                raise RuntimeError("운영체제가 폴더 열기 요청을 처리하지 못했습니다.")
+        except Exception:
+            self._logger.exception("데이터 폴더 열기 실패")
+            QMessageBox.warning(
+                self, "폴더 열기 실패", "데이터 폴더를 열지 못했습니다."
+            )
 
     @Slot(int, int, int, int)
     def _save_operator_settings(
@@ -320,6 +390,7 @@ class MainWindow(QMainWindow):
             return
         self._current_session = session
 
+        self._start_live_view()
         self.shooting_page.update_countdown(
             self.config.first_countdown_seconds, 1, self.config.capture_count
         )
@@ -374,6 +445,7 @@ class MainWindow(QMainWindow):
     def _on_thread_finished(self) -> None:
         self._thread = None
         self._worker = None
+        self._stop_live_view()
         if self._return_home_after_capture:
             self._return_home_after_capture = False
             self._pending_result_path = None
@@ -617,6 +689,18 @@ class MainWindow(QMainWindow):
         self._logger.info("사용자가 촬영 중 처음으로 복귀 요청")
         return True
 
+    def _start_live_view(self) -> None:
+        try:
+            self._camera.start_live_view()
+        except Exception:
+            self._logger.exception("Live View 시작 실패 (촬영은 계속 진행)")
+
+    def _stop_live_view(self) -> None:
+        try:
+            self._camera.stop_live_view()
+        except Exception:
+            self._logger.exception("Live View 종료 실패")
+
     @Slot()
     def open_contact_dialog(self) -> None:
         if (
@@ -740,6 +824,7 @@ class MainWindow(QMainWindow):
                 self._logger.error("프레임 미리보기 작업이 제한 시간 안에 종료되지 않음")
                 event.ignore()
                 return
+        self._stop_live_view()
         self._camera.disconnect()
         self._printer.disconnect()
         event.accept()

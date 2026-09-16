@@ -28,11 +28,6 @@ class WaitingPage(QWidget):
         subtitle.setObjectName("subtitle")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        preview = QLabel("CAMERA PREVIEW\n\nLive View는 실제 카메라 연동 단계에서 추가됩니다.")
-        preview.setObjectName("preview")
-        preview.setMinimumHeight(340)
-        preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
         self.start_button = QPushButton("촬영 시작")
         self.start_button.clicked.connect(self.start_requested)
         self.camera_status = QLabel()
@@ -47,13 +42,14 @@ class WaitingPage(QWidget):
         layout.addLayout(admin_row)
         layout.addWidget(title)
         layout.addWidget(subtitle)
-        layout.addWidget(preview, 1)
+        layout.addStretch(2)
         layout.addWidget(self.error_label)
         layout.addWidget(self.start_button)
         statuses = QHBoxLayout()
         statuses.addWidget(self.camera_status)
         statuses.addWidget(self.printer_status)
         layout.addLayout(statuses)
+        layout.addStretch(1)
 
     def set_camera_status(self, connected: bool, mock: bool = False) -> None:
         suffix = " (개발 모드)" if mock else ""

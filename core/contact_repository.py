@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import csv
+import os
 import re
 import sqlite3
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class ContactStats:
+    contact_count: int
+    session_count: int
 
 
 class ContactRepository(ABC):
@@ -17,6 +26,15 @@ class ContactRepository(ABC):
         requested_at: datetime | None = None,
     ) -> int:
         """Persist unique contacts and return the number newly stored."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_stats(self) -> ContactStats:
+        raise NotImplementedError
+
+    @abstractmethod
+    def export_csv(self, output_path: Path) -> int:
+        """Export one row per contact and return the exported row count."""
         raise NotImplementedError
 
 
@@ -93,6 +111,58 @@ class SQLiteContactRepository(ContactRepository):
                 )
                 inserted += cursor.rowcount
         return inserted
+
+    def get_stats(self) -> ContactStats:
+        with self._connect() as connection:
+            contact_count = int(
+                connection.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+            )
+            session_count = int(
+                connection.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+            )
+        return ContactStats(contact_count, session_count)
+
+    def export_csv(self, output_path: Path) -> int:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    sessions.session_id,
+                    sessions.requested_at,
+                    contacts.phone_number,
+                    contacts.created_at,
+                    sessions.result_path
+                FROM contacts
+                INNER JOIN sessions
+                    ON sessions.session_id = contacts.session_id
+                ORDER BY contacts.id
+                """
+            ).fetchall()
+
+        temporary_path = output_path.with_name(f"{output_path.name}.tmp")
+        try:
+            with temporary_path.open(
+                "w", encoding="utf-8-sig", newline=""
+            ) as output_file:
+                writer = csv.writer(output_file)
+                writer.writerow(
+                    [
+                        "session_id",
+                        "requested_at",
+                        "phone_number",
+                        "created_at",
+                        "result_path",
+                    ]
+                )
+                writer.writerows(rows)
+                output_file.flush()
+                os.fsync(output_file.fileno())
+            temporary_path.replace(output_path)
+        except Exception:
+            temporary_path.unlink(missing_ok=True)
+            raise
+        return len(rows)
 
 
 def normalize_phone(value: str) -> str:

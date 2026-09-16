@@ -41,17 +41,24 @@ class PhotoChoiceCard(QFrame):
         )
         self.thumbnail.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._refresh_thumbnail()
-        self.badge = QLabel()
+        self.selection_overlay = QFrame(self.thumbnail)
+        self.selection_overlay.setObjectName("photoSelectionOverlay")
+        self.selection_overlay.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents
+        )
+        self.selection_overlay.hide()
+        self.badge = QLabel(self.thumbnail)
         self.badge.setObjectName("selectionBadge")
         self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.badge.setFixedSize(42, 42)
         self.badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.badge.hide()
         layout.addWidget(self.thumbnail, 1)
-        layout.addWidget(self.badge)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._refresh_thumbnail()
+        self._position_selection_indicator()
 
     def _refresh_thumbnail(self) -> None:
         if self._source_pixmap.isNull() or self.thumbnail.size().isEmpty():
@@ -64,11 +71,23 @@ class PhotoChoiceCard(QFrame):
             )
         )
 
+    def _position_selection_indicator(self) -> None:
+        self.selection_overlay.setGeometry(self.thumbnail.rect())
+        margin = 10
+        self.badge.move(
+            max(margin, self.thumbnail.width() - self.badge.width() - margin),
+            margin,
+        )
+        self.selection_overlay.raise_()
+        self.badge.raise_()
+
     def set_selection_number(self, number: int | None) -> None:
         selected = number is not None
         self.setProperty("photoSelected", selected)
-        self.badge.setText(f"✓  {number}" if number is not None else "")
+        self.badge.setText(str(number) if number is not None else "")
+        self.selection_overlay.setVisible(selected)
         self.badge.setVisible(selected)
+        self._position_selection_indicator()
         self.style().unpolish(self)
         self.style().polish(self)
 

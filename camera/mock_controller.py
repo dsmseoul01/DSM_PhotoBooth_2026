@@ -15,6 +15,9 @@ class MockCameraController(CameraController):
         self.source_directory = source_directory
         self.capture_delay_ms = capture_delay_ms
         self._connected = False
+        self._live_view_active = False
+        self.live_view_start_count = 0
+        self.live_view_stop_count = 0
         self._capture_index = 0
         self._logger = logging.getLogger("dsm_photo_booth")
 
@@ -23,11 +26,31 @@ class MockCameraController(CameraController):
         self._logger.info("Mock 카메라 연결 성공")
 
     def disconnect(self) -> None:
+        self.stop_live_view()
         self._connected = False
         self._logger.info("Mock 카메라 연결 해제")
 
     def is_connected(self) -> bool:
         return self._connected
+
+    def start_live_view(self) -> None:
+        if not self._connected:
+            raise CameraError("카메라가 연결되어 있지 않습니다.")
+        if self._live_view_active:
+            return
+        self._live_view_active = True
+        self.live_view_start_count += 1
+        self._logger.info("Mock Live View 시작")
+
+    def stop_live_view(self) -> None:
+        if not self._live_view_active:
+            return
+        self._live_view_active = False
+        self.live_view_stop_count += 1
+        self._logger.info("Mock Live View 종료")
+
+    def is_live_view_active(self) -> bool:
+        return self._live_view_active
 
     def capture(self, target_path: Path) -> Path:
         if not self._connected:
