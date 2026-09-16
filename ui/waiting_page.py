@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 class WaitingPage(QWidget):
     start_requested = Signal()
+    admin_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -13,10 +14,17 @@ class WaitingPage(QWidget):
         layout.setContentsMargins(80, 50, 80, 50)
         layout.setSpacing(26)
 
+        admin_row = QHBoxLayout()
+        admin_row.addStretch(1)
+        self.admin_button = QPushButton("관리자")
+        self.admin_button.setObjectName("adminButton")
+        self.admin_button.clicked.connect(self.admin_requested)
+        admin_row.addWidget(self.admin_button)
+
         title = QLabel("DSM PHOTO BOOTH")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle = QLabel("친구초청예배 · 네 컷으로 남기는 오늘")
+        subtitle = QLabel("2026 친구초청예배")
         subtitle.setObjectName("subtitle")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -36,6 +44,7 @@ class WaitingPage(QWidget):
         self.error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.error_label.hide()
 
+        layout.addLayout(admin_row)
         layout.addWidget(title)
         layout.addWidget(subtitle)
         layout.addWidget(preview, 1)

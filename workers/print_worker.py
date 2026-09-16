@@ -13,10 +13,13 @@ class PrintWorker(QObject):
     failed = Signal(str)
     finished = Signal()
 
-    def __init__(self, printer: PrinterController, image_path: Path) -> None:
+    def __init__(
+        self, printer: PrinterController, image_path: Path, copies: int = 1
+    ) -> None:
         super().__init__()
         self.printer = printer
         self.image_path = image_path
+        self.copies = copies
         self._logger = logging.getLogger("dsm_photo_booth")
 
     @Slot()
@@ -24,7 +27,7 @@ class PrintWorker(QObject):
         try:
             if not self.printer.is_available():
                 raise RuntimeError("프린터를 사용할 수 없습니다.")
-            self.printer.print_image(self.image_path)
+            self.printer.print_image(self.image_path, self.copies)
             self.completed.emit()
         except Exception:
             self._logger.exception("인쇄 실패: %s", self.image_path)

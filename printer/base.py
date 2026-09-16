@@ -24,7 +24,7 @@ class PrinterController(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def print_image(self, image_path: Path) -> None:
+    def print_image(self, image_path: Path, copies: int = 1) -> None:
         raise NotImplementedError
 
     def reconnect(self) -> None:

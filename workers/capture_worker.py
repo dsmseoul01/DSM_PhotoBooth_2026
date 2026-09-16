@@ -15,6 +15,7 @@ class CaptureWorker(QObject):
     countdown_changed = Signal(int, int, int)
     photo_saved = Signal(int, str)
     completed = Signal(str)
+    selection_required = Signal(object)
     failed = Signal(str)
     finished = Signal()
 
@@ -47,12 +48,12 @@ class CaptureWorker(QObject):
             if not self.camera.is_connected():
                 self.camera.connect()
 
-            for photo_number in range(1, self.config.photo_count + 1):
+            for photo_number in range(1, self.config.capture_count + 1):
                 for remaining in range(self.config.countdown_seconds, -1, -1):
                     if self._cancelled:
                         raise InterruptedError("촬영이 취소되었습니다.")
                     self.countdown_changed.emit(
-                        remaining, photo_number, self.config.photo_count
+                        remaining, photo_number, self.config.capture_count
                     )
                     # 0 is the shutter cue: capture immediately, without another wait.
                     if remaining > 0:
@@ -62,10 +63,13 @@ class CaptureWorker(QObject):
                 captured.append(self.camera.capture(target))
                 self.photo_saved.emit(photo_number, str(target))
 
-            result = self.composer.compose(
-                captured, self.session.result_path, self.layout_id
-            )
-            self.completed.emit(str(result))
+            if self.config.capture_count == self.config.photo_count:
+                result = self.composer.compose(
+                    captured, self.session.result_path, self.layout_id
+                )
+                self.completed.emit(str(result))
+            else:
+                self.selection_required.emit([str(path) for path in captured])
         except InterruptedError:
             self._logger.warning("촬영 흐름 취소: session=%s", self.session.session_id)
             self.failed.emit("촬영이 취소되었습니다. 이미 촬영된 사진은 보존되었습니다.")

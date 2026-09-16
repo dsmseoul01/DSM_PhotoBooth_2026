@@ -1,25 +1,30 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Slot
 from PySide6.QtGui import QCloseEvent, QKeyEvent
-from PySide6.QtWidgets import QMainWindow, QStackedWidget
+from PySide6.QtWidgets import QInputDialog, QLineEdit, QMainWindow, QStackedWidget
 
 from camera.base import CameraController
 from camera.mock_controller import MockCameraController
 from core.config import AppConfig
-from core.session import SessionManager
+from core.operator_settings import OperatorSettings, OperatorSettingsStore
+from core.session import PhotoSession, SessionManager
 from photo.composer import PhotoComposer
 from printer.base import PrinterController
 from printer.mock_controller import MockPrinterController
+from ui.admin_page import AdminPage
 from ui.frame_selection_page import FrameSelectionPage
+from ui.photo_selection_page import PhotoSelectionPage
 from ui.result_page import ResultPage
 from ui.shooting_page import ShootingPage
 from ui.styles import APP_STYLE
 from ui.waiting_page import WaitingPage
 from workers.capture_worker import CaptureWorker
+from workers.compose_worker import ComposeWorker
 from workers.print_worker import PrintWorker
 
 
@@ -32,14 +37,22 @@ class MainWindow(QMainWindow):
         self._worker: CaptureWorker | None = None
         self._print_thread: QThread | None = None
         self._print_worker: PrintWorker | None = None
+        self._compose_thread: QThread | None = None
+        self._compose_worker: ComposeWorker | None = None
         self._pending_result_path: Path | None = None
+        self._pending_selection_paths: list[Path] = []
         self._pending_capture_error = ""
+        self._pending_compose_result: Path | None = None
+        self._pending_compose_error = ""
         self._pending_print_success = False
         self._pending_print_error = ""
         self._current_result_path: Path | None = None
+        self._current_session: PhotoSession | None = None
+        self._current_print_copies = 1
         self._printed_current_result = False
         self._selected_layout_id = config.default_layout_id
         self._session_manager = SessionManager(config.session_directory)
+        self._settings_store = OperatorSettingsStore(config.operator_settings_path)
         self._camera = self._make_camera()
         self._printer = self._make_printer()
         self._composer = PhotoComposer(
@@ -57,18 +70,29 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.waiting_page = WaitingPage()
+        self.admin_page = AdminPage()
         self.frame_selection_page = FrameSelectionPage()
         self.shooting_page = ShootingPage()
+        self.photo_selection_page = PhotoSelectionPage()
         self.result_page = ResultPage()
+        self.result_page.set_max_print_copies(config.max_print_copies)
         self.stack.addWidget(self.waiting_page)
+        self.stack.addWidget(self.admin_page)
         self.stack.addWidget(self.frame_selection_page)
         self.stack.addWidget(self.shooting_page)
+        self.stack.addWidget(self.photo_selection_page)
         self.stack.addWidget(self.result_page)
         self.setCentralWidget(self.stack)
 
         self.waiting_page.start_requested.connect(self.show_frame_selection)
+        self.waiting_page.admin_requested.connect(self._request_admin_pin)
+        self.admin_page.cancel_requested.connect(self.show_waiting)
+        self.admin_page.save_requested.connect(self._save_operator_settings)
         self.frame_selection_page.back_requested.connect(self.show_waiting)
         self.frame_selection_page.capture_requested.connect(self.start_capture)
+        self.photo_selection_page.selection_confirmed.connect(
+            self.start_selected_composition
+        )
         self.result_page.retake_requested.connect(self.show_frame_selection)
         self.result_page.print_requested.connect(self.start_print)
         self._connect_camera()
@@ -78,7 +102,7 @@ class MainWindow(QMainWindow):
     def _make_camera(self) -> CameraController:
         if self.config.camera_mode != "mock":
             raise RuntimeError(
-                "이번 2차 버전은 camera_mode=mock만 지원합니다. "
+                "이번 4차 버전은 camera_mode=mock만 지원합니다. "
                 "실제 digiCamControl 어댑터는 다음 단계에서 추가합니다."
             )
         return MockCameraController(
@@ -89,7 +113,7 @@ class MainWindow(QMainWindow):
     def _make_printer(self) -> PrinterController:
         if self.config.printer_mode != "mock":
             raise RuntimeError(
-                "이번 2차 버전은 printer_mode=mock만 지원합니다. "
+                "이번 4차 버전은 printer_mode=mock만 지원합니다. "
                 "실제 Windows 프린터 어댑터는 다음 단계에서 추가합니다."
             )
         return MockPrinterController(self.config.mock_print_delay_ms)
@@ -116,7 +140,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def show_waiting(self) -> None:
-        if self._thread is not None or self._print_thread is not None:
+        if self._is_busy():
             return
         self.waiting_page.show_error("")
         self.waiting_page.set_camera_status(
@@ -129,14 +153,73 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def show_frame_selection(self) -> None:
-        if self._thread is not None or self._print_thread is not None:
+        if self._is_busy():
             return
         self.frame_selection_page.reset_selection(self.config.default_layout_id)
         self.stack.setCurrentWidget(self.frame_selection_page)
 
+    def _is_busy(self) -> bool:
+        return any(
+            thread is not None
+            for thread in (self._thread, self._compose_thread, self._print_thread)
+        )
+
+    @Slot()
+    def _request_admin_pin(self) -> None:
+        if self._is_busy():
+            return
+        pin, accepted = QInputDialog.getText(
+            self,
+            "관리자 모드",
+            "관리자 PIN을 입력해 주세요.",
+            QLineEdit.EchoMode.Password,
+        )
+        if accepted:
+            self.open_admin_with_pin(pin)
+
+    def open_admin_with_pin(self, pin: str) -> bool:
+        if self._is_busy() or pin != self.config.admin_pin:
+            if pin != self.config.admin_pin:
+                self.waiting_page.show_error("관리자 PIN이 올바르지 않습니다.")
+            return False
+        self.admin_page.set_values(
+            self.config.countdown_seconds,
+            self.config.capture_count,
+            self.config.max_print_copies,
+        )
+        self.stack.setCurrentWidget(self.admin_page)
+        return True
+
+    @Slot(int, int, int)
+    def _save_operator_settings(
+        self, countdown_seconds: int, capture_count: int, max_print_copies: int
+    ) -> None:
+        try:
+            settings = OperatorSettings(
+                countdown_seconds, capture_count, max_print_copies
+            )
+            self._settings_store.save(settings)
+            self.config = replace(
+                self.config,
+                countdown_seconds=settings.countdown_seconds,
+                capture_count=settings.capture_count,
+                max_print_copies=settings.max_print_copies,
+            )
+            self.result_page.set_max_print_copies(settings.max_print_copies)
+            self._logger.info(
+                "관리자 설정 적용: countdown=%s, capture_count=%s, max_print=%s",
+                settings.countdown_seconds,
+                settings.capture_count,
+                settings.max_print_copies,
+            )
+            self.show_waiting()
+        except Exception:
+            self._logger.exception("관리자 설정 저장 실패")
+            self.admin_page.show_error("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
+
     @Slot(str)
     def start_capture(self, layout_id: str | None = None) -> None:
-        if self._thread is not None or self._print_thread is not None:
+        if self._is_busy():
             return
         selected_layout_id = layout_id or self.frame_selection_page.selected_layout_id
         try:
@@ -146,6 +229,7 @@ class MainWindow(QMainWindow):
             return
         self._selected_layout_id = selected_layout_id
         self._pending_result_path = None
+        self._pending_selection_paths = []
         self._pending_capture_error = ""
         try:
             session = self._session_manager.create()
@@ -155,9 +239,10 @@ class MainWindow(QMainWindow):
                 "사진 저장 폴더를 만들 수 없습니다. 저장 공간과 권한을 확인해 주세요."
             )
             return
+        self._current_session = session
 
         self.shooting_page.update_countdown(
-            self.config.countdown_seconds, 1, self.config.photo_count
+            self.config.countdown_seconds, 1, self.config.capture_count
         )
         self.stack.setCurrentWidget(self.shooting_page)
 
@@ -174,6 +259,7 @@ class MainWindow(QMainWindow):
         worker.countdown_changed.connect(self.shooting_page.update_countdown)
         worker.photo_saved.connect(self._on_photo_saved)
         worker.completed.connect(self._on_capture_completed)
+        worker.selection_required.connect(self._on_selection_required)
         worker.failed.connect(self._on_capture_failed)
         worker.finished.connect(thread.quit)
         worker.finished.connect(worker.deleteLater)
@@ -193,6 +279,13 @@ class MainWindow(QMainWindow):
         self._pending_result_path = Path(result_path)
         self._logger.info("결과 화면 준비: %s", result_path)
 
+    @Slot(object)
+    def _on_selection_required(self, paths: object) -> None:
+        self._pending_selection_paths = [Path(path) for path in paths]
+        self._logger.info(
+            "사진 선택 대기: captured=%s", len(self._pending_selection_paths)
+        )
+
     @Slot(str)
     def _on_capture_failed(self, message: str) -> None:
         self._pending_capture_error = message
@@ -202,12 +295,14 @@ class MainWindow(QMainWindow):
         self._thread = None
         self._worker = None
         if self._pending_result_path is not None:
-            self._current_result_path = self._pending_result_path
-            self._printed_current_result = False
-            layout_name = self._composer.layout_display_name(self._selected_layout_id)
-            self.result_page.set_result(self._current_result_path, layout_name)
-            self.stack.setCurrentWidget(self.result_page)
+            self._show_result(self._pending_result_path)
             self._pending_result_path = None
+        elif self._pending_selection_paths:
+            self.photo_selection_page.set_photos(
+                self._pending_selection_paths, self.config.photo_count
+            )
+            self.stack.setCurrentWidget(self.photo_selection_page)
+            self._pending_selection_paths = []
         elif self._pending_capture_error:
             self.waiting_page.show_error(self._pending_capture_error)
             self.waiting_page.set_camera_status(
@@ -215,6 +310,66 @@ class MainWindow(QMainWindow):
             )
             self.stack.setCurrentWidget(self.waiting_page)
             self._pending_capture_error = ""
+
+    @Slot(object)
+    def start_selected_composition(self, selected_paths: object) -> None:
+        if self._is_busy() or self._current_session is None:
+            return
+        paths = [Path(path) for path in selected_paths]
+        if len(paths) != self.config.photo_count:
+            return
+        self.photo_selection_page.set_busy(True)
+        self._pending_compose_result = None
+        self._pending_compose_error = ""
+
+        thread = QThread(self)
+        worker = ComposeWorker(
+            self._composer,
+            paths,
+            self._current_session.result_path,
+            self._selected_layout_id,
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_compose_completed)
+        worker.failed.connect(self._on_compose_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._on_compose_thread_finished)
+        thread.finished.connect(thread.deleteLater)
+        self._compose_thread = thread
+        self._compose_worker = worker
+        thread.start()
+
+    @Slot(str)
+    def _on_compose_completed(self, result_path: str) -> None:
+        self._pending_compose_result = Path(result_path)
+
+    @Slot(str)
+    def _on_compose_failed(self, message: str) -> None:
+        self._pending_compose_error = message
+
+    @Slot()
+    def _on_compose_thread_finished(self) -> None:
+        self._compose_thread = None
+        self._compose_worker = None
+        if self._pending_compose_result is not None:
+            self._show_result(self._pending_compose_result)
+            self._pending_compose_result = None
+        else:
+            self.waiting_page.show_error(
+                self._pending_compose_error or "사진 합성을 완료하지 못했습니다."
+            )
+            self.stack.setCurrentWidget(self.waiting_page)
+        self._pending_compose_error = ""
+
+    def _show_result(self, result_path: Path) -> None:
+        self._current_result_path = result_path
+        self._printed_current_result = False
+        layout_name = self._composer.layout_display_name(self._selected_layout_id)
+        self.result_page.set_max_print_copies(self.config.max_print_copies)
+        self.result_page.set_result(self._current_result_path, layout_name)
+        self.stack.setCurrentWidget(self.result_page)
 
     @Slot()
     def start_print(self) -> None:
@@ -224,12 +379,15 @@ class MainWindow(QMainWindow):
             or self._printed_current_result
         ):
             return
+        self._current_print_copies = self.result_page.selected_print_copies
         self.result_page.begin_print()
         self._pending_print_success = False
         self._pending_print_error = ""
 
         thread = QThread(self)
-        worker = PrintWorker(self._printer, self._current_result_path)
+        worker = PrintWorker(
+            self._printer, self._current_result_path, self._current_print_copies
+        )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.completed.connect(self._on_print_completed)
@@ -256,7 +414,9 @@ class MainWindow(QMainWindow):
         self._print_worker = None
         if self._pending_print_success:
             self._printed_current_result = True
-            self.result_page.finish_print(self.config.printer_mode == "mock")
+            self.result_page.finish_print(
+                self.config.printer_mode == "mock", self._current_print_copies
+            )
         else:
             self.result_page.fail_print(
                 self._pending_print_error or "인쇄를 완료하지 못했습니다."
@@ -283,6 +443,12 @@ class MainWindow(QMainWindow):
             self._print_thread.quit()
             if not self._print_thread.wait(3000):
                 self._logger.error("인쇄 작업이 제한 시간 안에 종료되지 않음")
+                event.ignore()
+                return
+        if self._compose_thread is not None:
+            self._compose_thread.quit()
+            if not self._compose_thread.wait(3000):
+                self._logger.error("합성 작업이 제한 시간 안에 종료되지 않음")
                 event.ignore()
                 return
         self._camera.disconnect()

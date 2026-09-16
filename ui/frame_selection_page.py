@@ -24,11 +24,11 @@ class LayoutThumbnail(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         sheet = QRectF(24, 8, self.width() - 48, self.height() - 16)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#f7f4ed"))
+        painter.setBrush(QColor("#eeeeef"))
         painter.drawRoundedRect(sheet, 7, 7)
 
         inner = sheet.adjusted(10, 12, -10, -26)
-        painter.setBrush(QColor("#c8cfda"))
+        painter.setBrush(QColor("#a8a8ad"))
         if self.layout_id == "grid_2x2":
             gap = 6
             cell_width = (inner.width() - gap) / 2
@@ -60,7 +60,7 @@ class LayoutThumbnail(QWidget):
                     3,
                 )
 
-        painter.setPen(QPen(QColor("#4b5568"), 2))
+        painter.setPen(QPen(QColor("#55555b"), 2))
         painter.drawLine(
             int(sheet.left() + 12),
             int(sheet.bottom() - 13),

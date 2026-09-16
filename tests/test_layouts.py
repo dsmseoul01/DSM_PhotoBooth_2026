@@ -10,7 +10,9 @@ from photo.composer import PhotoComposer
 
 def compose_layout(tmp_path: Path, layout_id: str) -> tuple[Path, object]:
     root = Path(__file__).resolve().parents[1]
-    config = load_config(root / "config" / "config.json", root)
+    config = load_config(
+        root / "config" / "config.json", root, load_operator_settings=False
+    )
     colors = ["#e24b4b", "#4b74e2", "#54ad68", "#e2bb4b"]
     sources = []
     for index, color in enumerate(colors, start=1):

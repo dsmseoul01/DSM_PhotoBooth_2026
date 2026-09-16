@@ -2,6 +2,8 @@
   "countdown_seconds": 8,
   "countdown_interval_ms": 1000,
   "photo_count": 4,
+  "capture_count": 4,
+  "max_print_copies": 3,
   "output_width": 1200,
   "output_height": 1800,
   "output_dpi": 300,
@@ -15,6 +17,8 @@
   "mock_print_delay_ms": 700,
   "mock_source_directory": "test_images",
   "kiosk_fullscreen": false,
+  "admin_pin": "1234",
+  "operator_settings_path": "config/operator_settings.json",
   "default_layout_id": "grid_2x2",
   "layouts": {
     "grid_2x2": {

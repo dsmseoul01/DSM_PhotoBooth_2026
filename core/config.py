@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.operator_settings import OperatorSettings, OperatorSettingsStore
+
 
 @dataclass(frozen=True)
 class AppConfig:
@@ -12,6 +14,8 @@ class AppConfig:
     countdown_seconds: int
     countdown_interval_ms: int
     photo_count: int
+    capture_count: int
+    max_print_copies: int
     output_width: int
     output_height: int
     output_dpi: int
@@ -25,6 +29,8 @@ class AppConfig:
     mock_print_delay_ms: int
     mock_source_directory: Path
     kiosk_fullscreen: bool
+    admin_pin: str
+    operator_settings_path: Path
     default_layout_id: str
     layouts: dict[str, dict[str, Any]]
 
@@ -55,19 +61,28 @@ def _resolve(root: Path, value: str) -> Path:
     return path if path.is_absolute() else root / path
 
 
-def load_config(path: Path, project_root: Path | None = None) -> AppConfig:
+def load_config(
+    path: Path,
+    project_root: Path | None = None,
+    *,
+    load_operator_settings: bool = True,
+) -> AppConfig:
     root = (project_root or path.resolve().parent.parent).resolve()
     with path.open("r", encoding="utf-8") as config_file:
         data = json.load(config_file)
 
     countdown = int(data.get("countdown_seconds", data.get("countdown_start", 8)))
     photo_count = int(data.get("photo_count", 4))
+    capture_count = int(data.get("capture_count", photo_count))
+    max_print_copies = int(data.get("max_print_copies", 1))
     width = int(data.get("output_width", 1200))
     height = int(data.get("output_height", 1800))
     if countdown < 0:
         raise ValueError("countdown_seconds는 0 이상이어야 합니다.")
     if photo_count < 1:
         raise ValueError("photo_count는 1 이상이어야 합니다.")
+    if capture_count < photo_count:
+        raise ValueError("capture_count는 photo_count 이상이어야 합니다.")
     if width < 1 or height < 1:
         raise ValueError("출력 크기는 1px 이상이어야 합니다.")
 
@@ -96,11 +111,23 @@ def load_config(path: Path, project_root: Path | None = None) -> AppConfig:
                 f"{layout_id}의 photo_slots 개수는 photo_count와 같아야 합니다."
             )
 
+    operator_settings_path = _resolve(
+        root, data.get("operator_settings_path", "config/operator_settings.json")
+    )
+    defaults = OperatorSettings(countdown, capture_count, max_print_copies)
+    effective_settings = (
+        OperatorSettingsStore(operator_settings_path).load(defaults)
+        if load_operator_settings
+        else defaults
+    )
+
     return AppConfig(
         project_root=root,
-        countdown_seconds=countdown,
+        countdown_seconds=effective_settings.countdown_seconds,
         countdown_interval_ms=max(1, int(data.get("countdown_interval_ms", 1000))),
         photo_count=photo_count,
+        capture_count=effective_settings.capture_count,
+        max_print_copies=effective_settings.max_print_copies,
         output_width=width,
         output_height=height,
         output_dpi=int(data.get("output_dpi", 300)),
@@ -114,6 +141,8 @@ def load_config(path: Path, project_root: Path | None = None) -> AppConfig:
         mock_print_delay_ms=max(0, int(data.get("mock_print_delay_ms", 700))),
         mock_source_directory=_resolve(root, data.get("mock_source_directory", "test_images")),
         kiosk_fullscreen=bool(data.get("kiosk_fullscreen", False)),
+        admin_pin=str(data.get("admin_pin", "1234")),
+        operator_settings_path=operator_settings_path,
         default_layout_id=default_layout_id,
         layouts=layouts,
     )

@@ -13,7 +13,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core.config import load_config  # noqa: E402
+from core.operator_settings import OperatorSettings, OperatorSettingsStore  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402
+from ui.result_page import ResultPage  # noqa: E402
 from ui.shooting_page import ShootingPage  # noqa: E402
 
 
@@ -31,7 +33,9 @@ def wait_until(
 
 def fast_config(tmp_path: Path):
     root = Path(__file__).resolve().parents[1]
-    base_config = load_config(root / "config" / "config.json", root)
+    base_config = load_config(
+        root / "config" / "config.json", root, load_operator_settings=False
+    )
     return replace(
         base_config,
         countdown_seconds=1,
@@ -40,6 +44,7 @@ def fast_config(tmp_path: Path):
         mock_print_delay_ms=5,
         session_directory=tmp_path / "sessions",
         mock_source_directory=tmp_path / "empty_sources",
+        operator_settings_path=tmp_path / "operator_settings.json",
     )
 
 
@@ -72,19 +77,23 @@ def test_full_gui_capture_and_mock_print_flow(
     assert str(tmp_path) not in window.result_page.status_label.text()
     assert layout_id == window._selected_layout_id
 
+    window.result_page.increase_copies()
+    window.result_page.increase_copies()
+    assert window.result_page.selected_print_copies == 3
     window.result_page.print_button.click()
     window.start_print()  # A duplicate request while busy must be ignored.
     wait_until(app, lambda: window._print_thread is None)
-    assert window._printer.print_count == 1
+    assert window._printer.print_count == 3
+    assert window._printer.last_copy_count == 3
     assert (
         window.result_page.print_status.text()
-        == "인쇄가 완료되었습니다 (개발 모드)"
+        == "3장 인쇄가 완료되었습니다 (개발 모드)"
     )
     assert not window.result_page.print_button.isEnabled()
     window.start_print()
     app.processEvents()
     assert window._print_thread is None
-    assert window._printer.print_count == 1
+    assert window._printer.print_count == 3
     window.close()
 
 
@@ -98,6 +107,81 @@ def test_shooting_page_labels_capture_progress() -> None:
     assert page.progress_caption.text() == "촬영 횟수"
     assert page.progress.text() == "2 / 4"
     assert page.countdown.text() == "5"
+
+
+def test_print_copy_controls_respect_minimum_and_admin_maximum() -> None:
+    app = QApplication.instance() or QApplication([])
+    page = ResultPage()
+    page.set_max_print_copies(3)
+
+    page.decrease_copies()
+    assert page.selected_print_copies == 1
+    for _ in range(5):
+        page.increase_copies()
+    assert page.selected_print_copies == 3
+    assert not page.plus_button.isEnabled()
+    page.decrease_copies()
+    assert page.selected_print_copies == 2
+    app.processEvents()
+
+
+def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = replace(fast_config(tmp_path), countdown_seconds=8)
+    window = MainWindow(config)
+
+    assert not window.open_admin_with_pin("wrong")
+    assert window.open_admin_with_pin(config.admin_pin)
+    assert window.stack.currentWidget() is window.admin_page
+    window.admin_page.set_values(6, 7, 4)
+    window.admin_page._save()
+    app.processEvents()
+
+    assert window.stack.currentWidget() is window.waiting_page
+    assert window.config.countdown_seconds == 6
+    assert window.config.capture_count == 7
+    assert window.config.max_print_copies == 4
+    assert window.result_page.max_print_copies == 4
+    saved = OperatorSettingsStore(config.operator_settings_path).load(
+        OperatorSettings(8, 4, 1)
+    )
+    assert saved == OperatorSettings(6, 7, 4)
+    window.close()
+
+
+def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = replace(fast_config(tmp_path), capture_count=6)
+    window = MainWindow(config)
+
+    window.start_capture("grid_2x2")
+    wait_until(
+        app, lambda: window.stack.currentWidget() is window.photo_selection_page
+    )
+
+    originals = list((tmp_path / "sessions").glob("*/original_*.jpg"))
+    assert len(originals) == 6
+    page = window.photo_selection_page
+    assert len(page.cards) == 6
+    for index in (4, 1, 5, 2):
+        page.select_index(index)
+    assert page.model is not None
+    assert page.model.selected_indices == (4, 1, 5, 2)
+    assert [page.cards[index].badge.text() for index in (4, 1, 5, 2)] == [
+        "✓  1",
+        "✓  2",
+        "✓  3",
+        "✓  4",
+    ]
+    page.select_index(3)
+    assert page.model.selected_indices == (4, 1, 5, 2)
+    assert page.confirm_button.isEnabled()
+
+    page.confirm_button.click()
+    wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
+    assert list((tmp_path / "sessions").glob("*/result.jpg"))
+    assert len(originals) == 6
+    window.close()
 
 
 def test_retake_creates_a_new_session(tmp_path: Path) -> None:

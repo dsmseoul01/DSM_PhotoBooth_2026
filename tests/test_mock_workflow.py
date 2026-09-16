@@ -10,7 +10,9 @@ from photo.composer import PhotoComposer
 
 def test_mock_capture_and_compose(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
-    config = load_config(root / "config" / "config.json", root)
+    config = load_config(
+        root / "config" / "config.json", root, load_operator_settings=False
+    )
     session = SessionManager(tmp_path / "sessions").create()
     camera = MockCameraController(tmp_path / "empty_sources", capture_delay_ms=0)
     camera.connect()
