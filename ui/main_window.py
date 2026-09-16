@@ -70,7 +70,6 @@ class MainWindow(QMainWindow):
         self._current_result_path: Path | None = None
         self._current_session: PhotoSession | None = None
         self._current_print_copies = 1
-        self._printed_current_result = False
         self._return_home_after_capture = False
         self._selected_layout_id = config.default_layout_id
         self._selected_frame_id = ""
@@ -627,7 +626,6 @@ class MainWindow(QMainWindow):
 
     def _show_result(self, result_path: Path) -> None:
         self._current_result_path = result_path
-        self._printed_current_result = False
         layout_name = self._composer.layout_display_name(self._selected_layout_id)
         frame_name = self._composer.frame_display_name(
             self._selected_layout_id, self._selected_frame_id
@@ -651,7 +649,6 @@ class MainWindow(QMainWindow):
         self._current_session = None
         self._selected_photo_paths = []
         self._selected_frame_id = ""
-        self._printed_current_result = False
         self._current_print_copies = 1
         self._pending_result_path = None
         self._pending_selection_paths = []
@@ -743,10 +740,14 @@ class MainWindow(QMainWindow):
         if (
             self._print_thread is not None
             or self._current_result_path is None
-            or self._printed_current_result
+            or not self.result_page.can_print_selected_copies()
         ):
             return
         self._current_print_copies = self.result_page.selected_print_copies
+        if self.result_page.is_reprint and not self._confirm_reprint(
+            self._current_print_copies
+        ):
+            return
         self.result_page.begin_print()
         self._pending_print_success = False
         self._pending_print_error = ""
@@ -767,6 +768,22 @@ class MainWindow(QMainWindow):
         self._print_worker = worker
         thread.start()
 
+    def _confirm_reprint(self, copies: int) -> bool:
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle("재인쇄")
+        dialog.setText("재인쇄할까요?")
+        dialog.setInformativeText(
+            self.result_page.reprint_confirmation_text(copies)
+        )
+        cancel_button = dialog.addButton("취소", QMessageBox.ButtonRole.RejectRole)
+        reprint_button = dialog.addButton(
+            "재인쇄", QMessageBox.ButtonRole.AcceptRole
+        )
+        dialog.setDefaultButton(cancel_button)
+        dialog.exec()
+        return dialog.clickedButton() is reprint_button
+
     @Slot()
     def _on_print_completed(self) -> None:
         self._pending_print_success = True
@@ -780,7 +797,6 @@ class MainWindow(QMainWindow):
         self._print_thread = None
         self._print_worker = None
         if self._pending_print_success:
-            self._printed_current_result = True
             self.result_page.finish_print(
                 self.config.printer_mode == "mock", self._current_print_copies
             )

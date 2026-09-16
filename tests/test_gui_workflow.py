@@ -54,6 +54,18 @@ def fast_config(tmp_path: Path):
     )
 
 
+def prepare_print_result(tmp_path: Path, maximum: int = 4) -> MainWindow:
+    config = replace(fast_config(tmp_path), max_print_copies=maximum)
+    window = MainWindow(config)
+    result_path = tmp_path / "print-session" / "result.jpg"
+    result_path.parent.mkdir(parents=True)
+    Image.new("RGB", (1200, 1800), "white").save(result_path)
+    window._current_result_path = result_path
+    window.result_page.set_max_print_copies(maximum)
+    window.result_page.set_result(result_path, "2×2 4컷 · 테스트")
+    return window
+
+
 def select_photos_and_finish(
     app: QApplication,
     window: MainWindow,
@@ -125,10 +137,12 @@ def test_full_gui_capture_and_mock_print_flow(
     wait_until(app, lambda: window._print_thread is None)
     assert window._printer.print_count == 3
     assert window._printer.last_copy_count == 3
-    assert (
-        window.result_page.print_status.text()
-        == "3장 인쇄가 완료되었습니다 (개발 모드)"
+    assert window.result_page.print_status.text() == (
+        "3장 인쇄가 완료되었습니다 (개발 모드)  ·  누적 3 / 3장"
     )
+    assert window.result_page.print_button.text() == "재인쇄"
+    assert window.result_page.print_button.objectName() == "secondary"
+    assert window.result_page.total_printed_copies == 3
     assert not window.result_page.print_button.isEnabled()
     window.start_print()
     app.processEvents()
@@ -251,6 +265,92 @@ def test_print_copy_controls_respect_minimum_and_admin_maximum() -> None:
     app.processEvents()
 
 
+def test_reprint_requires_confirmation_and_respects_session_maximum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = prepare_print_result(tmp_path, maximum=4)
+    confirmations: list[int] = []
+
+    def confirm_reprint(copies: int) -> bool:
+        confirmations.append(copies)
+        return len(confirmations) > 1
+
+    monkeypatch.setattr(window, "_confirm_reprint", confirm_reprint)
+    window.result_page.increase_copies()
+    assert window.result_page.selected_print_copies == 2
+
+    window.result_page.print_button.click()
+    wait_until(app, lambda: window._print_thread is None)
+    assert confirmations == []  # The first print has no confirmation dialog.
+    assert window.result_page.total_printed_copies == 2
+    assert window.result_page.remaining_print_copies == 2
+    assert not window.result_page.plus_button.isEnabled()
+    assert window.result_page.print_button.text() == "재인쇄"
+    assert window.result_page.print_button.objectName() == "secondary"
+    assert window.result_page.reprint_confirmation_text(2) == (
+        "동일한 사진을 2장 더 인쇄합니다.\n"
+        "이번 세션 누적 4 / 4장"
+    )
+
+    window.result_page.print_button.click()  # First confirmation is cancelled.
+    app.processEvents()
+    assert confirmations == [2]
+    assert window._print_thread is None
+    assert window.result_page.total_printed_copies == 2
+    assert window._printer.print_count == 2
+
+    window.result_page.print_button.click()  # Second confirmation is accepted.
+    wait_until(app, lambda: window._print_thread is None)
+    assert confirmations == [2, 2]
+    assert window.result_page.total_printed_copies == 4
+    assert window.result_page.remaining_print_copies == 0
+    assert window._printer.print_count == 4
+    assert window._printer.print_jobs == 2
+    assert not window.result_page.print_button.isEnabled()
+    assert not window.result_page.plus_button.isEnabled()
+    window.close()
+
+
+def test_print_failure_does_not_increase_session_total(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = prepare_print_result(tmp_path, maximum=4)
+    window._printer.disconnect()
+
+    window.result_page.print_button.click()
+    wait_until(app, lambda: window._print_thread is None)
+
+    assert window.result_page.total_printed_copies == 0
+    assert window.result_page.remaining_print_copies == 4
+    assert window.result_page.print_button.text() == "인쇄하기"
+    assert window.result_page.print_button.isEnabled()
+    assert window._printer.print_count == 0
+    window.close()
+
+
+def test_failed_reprint_preserves_previous_success_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = prepare_print_result(tmp_path, maximum=4)
+    monkeypatch.setattr(window, "_confirm_reprint", lambda copies: True)
+
+    window.result_page.print_button.click()
+    wait_until(app, lambda: window._print_thread is None)
+    assert window.result_page.total_printed_copies == 1
+    window._printer.disconnect()
+
+    window.result_page.print_button.click()
+    wait_until(app, lambda: window._print_thread is None)
+
+    assert window.result_page.total_printed_copies == 1
+    assert window.result_page.remaining_print_copies == 3
+    assert window.result_page.print_button.text() == "재인쇄"
+    assert window.result_page.print_button.isEnabled()
+    assert window._printer.print_count == 1
+    window.close()
+
+
 def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     config = replace(fast_config(tmp_path), countdown_seconds=8)
@@ -338,6 +438,9 @@ def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
     window.start_capture("grid_2x2")
     select_photos_and_finish(app, window)
     first_result = window._current_result_path
+    window.result_page.finish_print(True, 1)
+    assert window.result_page.total_printed_copies == 1
+    assert window.result_page.print_button.text() == "재인쇄"
 
     window.result_page.retake_button.click()
     app.processEvents()
@@ -347,6 +450,8 @@ def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
     assert not window.frame_selection_page.capture_button.isEnabled()
     assert window.photo_selection_page.model is None
     assert window.frame_design_page.selected_frame_id == ""
+    assert window.result_page.total_printed_copies == 0
+    assert window.result_page.print_button.text() == "인쇄하기"
     window.show_frame_selection()
     window.start_capture("vertical_strip")
     select_photos_and_finish(app, window)
@@ -354,6 +459,7 @@ def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
     results = list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(results) == 2
     assert window._current_result_path != first_result
+    assert window.result_page.total_printed_copies == 0
     assert all(len(list(path.parent.glob("original_*.jpg"))) == 4 for path in results)
     window.close()
 

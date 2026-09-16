@@ -18,6 +18,7 @@ class ResultPage(QWidget):
         self._result_path: Path | None = None
         self.selected_print_copies = 1
         self.max_print_copies = 1
+        self.total_printed_copies = 0
         self._actions_enabled = True
         layout = QVBoxLayout(self)
         layout.setContentsMargins(80, 30, 80, 40)
@@ -97,6 +98,8 @@ class ResultPage(QWidget):
         self.print_status.clear()
         self.delivery_status.clear()
         self.selected_print_copies = 1
+        self.total_printed_copies = 0
+        self._set_print_button_mode(False)
         self.set_actions_enabled(True)
 
     def set_result(self, path: Path, layout_name: str) -> None:
@@ -109,6 +112,8 @@ class ResultPage(QWidget):
         self.print_status.clear()
         self.delivery_status.clear()
         self.selected_print_copies = 1
+        self.total_printed_copies = 0
+        self._set_print_button_mode(False)
         self.set_actions_enabled(True)
         self._update_copy_controls()
         self._refresh_preview()
@@ -116,9 +121,27 @@ class ResultPage(QWidget):
     def set_max_print_copies(self, maximum: int) -> None:
         self.max_print_copies = max(1, int(maximum))
         self.selected_print_copies = min(
-            self.selected_print_copies, self.max_print_copies
+            self.selected_print_copies, max(1, self.remaining_print_copies)
         )
         self._update_copy_controls()
+
+    @property
+    def remaining_print_copies(self) -> int:
+        return max(0, self.max_print_copies - self.total_printed_copies)
+
+    @property
+    def is_reprint(self) -> bool:
+        return self.total_printed_copies > 0
+
+    def can_print_selected_copies(self) -> bool:
+        return 1 <= self.selected_print_copies <= self.remaining_print_copies
+
+    def reprint_confirmation_text(self, copies: int) -> str:
+        projected_total = self.total_printed_copies + copies
+        return (
+            f"동일한 사진을 {copies}장 더 인쇄합니다.\n"
+            f"이번 세션 누적 {projected_total} / {self.max_print_copies}장"
+        )
 
     def decrease_copies(self) -> None:
         if self._actions_enabled and self.selected_print_copies > 1:
@@ -128,7 +151,7 @@ class ResultPage(QWidget):
     def increase_copies(self) -> None:
         if (
             self._actions_enabled
-            and self.selected_print_copies < self.max_print_copies
+            and self.selected_print_copies < self.remaining_print_copies
         ):
             self.selected_print_copies += 1
             self._update_copy_controls()
@@ -136,22 +159,29 @@ class ResultPage(QWidget):
     def set_actions_enabled(self, enabled: bool) -> None:
         self._actions_enabled = enabled
         self.retake_button.setEnabled(enabled)
-        self.print_button.setEnabled(enabled)
+        self.print_button.setEnabled(enabled and self.can_print_selected_copies())
         self.receive_button.setEnabled(enabled)
         self._update_copy_controls()
 
     def begin_print(self) -> None:
         self.set_actions_enabled(False)
-        self.print_status.setText(f"{self.selected_print_copies}장 인쇄 중…")
+        action = "재인쇄" if self.is_reprint else "인쇄"
+        self.print_status.setText(f"{self.selected_print_copies}장 {action} 중…")
 
     def finish_print(self, mock: bool, copies: int) -> None:
+        was_reprint = self.is_reprint
+        self.total_printed_copies += copies
         suffix = " (개발 모드)" if mock else ""
-        self.print_status.setText(f"{copies}장 인쇄가 완료되었습니다{suffix}")
-        self._actions_enabled = False
-        self.retake_button.setEnabled(True)
-        self.receive_button.setEnabled(True)
-        self.print_button.setEnabled(False)
-        self._update_copy_controls()
+        action = "재인쇄" if was_reprint else "인쇄"
+        self.print_status.setText(
+            f"{copies}장 {action}가 완료되었습니다{suffix}"
+            f"  ·  누적 {self.total_printed_copies} / {self.max_print_copies}장"
+        )
+        self._set_print_button_mode(True)
+        self.selected_print_copies = min(
+            self.selected_print_copies, max(1, self.remaining_print_copies)
+        )
+        self.set_actions_enabled(True)
 
     def fail_print(self, message: str) -> None:
         self.print_status.setText(message)
@@ -167,8 +197,17 @@ class ResultPage(QWidget):
         )
         self.plus_button.setEnabled(
             self._actions_enabled
-            and self.selected_print_copies < self.max_print_copies
+            and self.selected_print_copies < self.remaining_print_copies
         )
+        self.print_button.setEnabled(
+            self._actions_enabled and self.can_print_selected_copies()
+        )
+
+    def _set_print_button_mode(self, reprint: bool) -> None:
+        self.print_button.setText("재인쇄" if reprint else "인쇄하기")
+        self.print_button.setObjectName("secondary" if reprint else "")
+        self.print_button.style().unpolish(self.print_button)
+        self.print_button.style().polish(self.print_button)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt method name)
         super().resizeEvent(event)
