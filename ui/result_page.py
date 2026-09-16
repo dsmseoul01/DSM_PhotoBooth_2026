@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 class ResultPage(QWidget):
     retake_requested = Signal()
     print_requested = Signal()
+    receive_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -36,6 +37,9 @@ class ResultPage(QWidget):
         self.print_status = QLabel()
         self.print_status.setObjectName("printStatus")
         self.print_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delivery_status = QLabel()
+        self.delivery_status.setObjectName("deliveryStatus")
+        self.delivery_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         copy_controls = QHBoxLayout()
         copy_controls.addStretch(1)
@@ -63,7 +67,11 @@ class ResultPage(QWidget):
         self.retake_button.clicked.connect(self.retake_requested)
         self.print_button = QPushButton("인쇄하기")
         self.print_button.clicked.connect(self.print_requested)
+        self.receive_button = QPushButton("사진 받기")
+        self.receive_button.setObjectName("secondary")
+        self.receive_button.clicked.connect(self.receive_requested)
         buttons.addWidget(self.retake_button)
+        buttons.addWidget(self.receive_button)
         buttons.addWidget(self.print_button)
 
         layout.addWidget(title)
@@ -71,6 +79,7 @@ class ResultPage(QWidget):
         layout.addWidget(self.status_label)
         layout.addLayout(copy_controls)
         layout.addWidget(self.print_status)
+        layout.addWidget(self.delivery_status)
         layout.addLayout(buttons)
         self._update_copy_controls()
 
@@ -81,6 +90,7 @@ class ResultPage(QWidget):
         self.preview.setText("결과 이미지")
         self.status_label.setText("사진이 안전하게 저장되었습니다")
         self.print_status.clear()
+        self.delivery_status.clear()
         self.selected_print_copies = 1
         self.set_actions_enabled(True)
 
@@ -92,6 +102,7 @@ class ResultPage(QWidget):
             f"사진이 안전하게 저장되었습니다  ·  {layout_name}"
         )
         self.print_status.clear()
+        self.delivery_status.clear()
         self.selected_print_copies = 1
         self.set_actions_enabled(True)
         self._update_copy_controls()
@@ -121,6 +132,7 @@ class ResultPage(QWidget):
         self._actions_enabled = enabled
         self.retake_button.setEnabled(enabled)
         self.print_button.setEnabled(enabled)
+        self.receive_button.setEnabled(enabled)
         self._update_copy_controls()
 
     def begin_print(self) -> None:
@@ -132,12 +144,16 @@ class ResultPage(QWidget):
         self.print_status.setText(f"{copies}장 인쇄가 완료되었습니다{suffix}")
         self._actions_enabled = False
         self.retake_button.setEnabled(True)
+        self.receive_button.setEnabled(True)
         self.print_button.setEnabled(False)
         self._update_copy_controls()
 
     def fail_print(self, message: str) -> None:
         self.print_status.setText(message)
         self.set_actions_enabled(True)
+
+    def show_delivery_complete(self) -> None:
+        self.delivery_status.setText("사진 전달 신청이 완료되었습니다")
 
     def _update_copy_controls(self) -> None:
         self.copy_count_label.setText(str(self.selected_print_copies))

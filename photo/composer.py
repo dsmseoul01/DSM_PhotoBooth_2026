@@ -212,6 +212,50 @@ class PhotoComposer:
                     round((y + offset_y + height) * scale_y) - 1,
                 )
                 draw.rectangle(rectangle, outline="#b3b3b3", width=1)
+        offsets = self._copy_offsets(layout)
+        if len(offsets) == 2:
+            self._draw_cut_guide(draw, render_size)
+
+    def _draw_cut_guide(
+        self, draw: ImageDraw.ImageDraw, render_size: tuple[int, int]
+    ) -> None:
+        """Draw a preview-only cut guide; final result rendering never calls this."""
+        center_x = render_size[0] // 2
+        scale = render_size[0] / self.canvas_size[0]
+        line_width = max(1, round(3 * scale))
+        dash = max(3, round(18 * scale))
+        gap = max(3, round(14 * scale))
+        start_y = max(18, round(85 * render_size[1] / self.canvas_size[1]))
+        for y in range(start_y, render_size[1] - gap, dash + gap):
+            draw.line(
+                (center_x, y, center_x, min(y + dash, render_size[1] - gap)),
+                fill="#d0d0d0",
+                width=line_width,
+            )
+
+        # Small vector scissors at the top keeps the guide font-independent.
+        icon_scale = max(0.45, render_size[0] / 600)
+        radius = max(2, round(7 * icon_scale))
+        handle_y = max(radius + 2, start_y - round(25 * icon_scale))
+        left_x = center_x - radius - 1
+        right_x = center_x + radius + 1
+        for x in (left_x, right_x):
+            draw.ellipse(
+                (x - radius, handle_y - radius, x + radius, handle_y + radius),
+                outline="#d0d0d0",
+                width=line_width,
+            )
+        blade_y = handle_y + radius
+        draw.line(
+            (left_x + radius, blade_y, center_x, start_y),
+            fill="#d0d0d0",
+            width=line_width,
+        )
+        draw.line(
+            (right_x - radius, blade_y, center_x, start_y),
+            fill="#d0d0d0",
+            width=line_width,
+        )
 
     def layout_display_name(self, layout_id: str) -> str:
         _, layout = self._layout(layout_id)

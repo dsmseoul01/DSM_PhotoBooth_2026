@@ -14,5 +14,6 @@ dist/
 *.spec
 # Runtime data: keep every event-day log and photo session out of Git.
 logs/
+data/
 sessions/*
 !sessions/.gitkeep

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 
 class AdminPage(QWidget):
-    save_requested = Signal(int, int, int)
+    save_requested = Signal(int, int, int, int)
     cancel_requested = Signal()
 
     def __init__(self) -> None:
@@ -37,10 +37,12 @@ class AdminPage(QWidget):
         form.setVerticalSpacing(24)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
 
+        self.first_countdown_spin = self._spin_box(3, 15, "초")
         self.countdown_spin = self._spin_box(3, 10, "초")
         self.capture_count_spin = self._spin_box(4, 8, "장")
         self.max_print_copies_spin = self._spin_box(1, 8, "장")
-        form.addRow("카운트다운 시간", self.countdown_spin)
+        form.addRow("첫 촬영 카운트다운", self.first_countdown_spin)
+        form.addRow("이후 촬영 카운트다운", self.countdown_spin)
         form.addRow("실제 촬영 장수", self.capture_count_spin)
         form.addRow("최대 인쇄 가능 매수", self.max_print_copies_spin)
 
@@ -77,8 +79,13 @@ class AdminPage(QWidget):
         return spin
 
     def set_values(
-        self, countdown_seconds: int, capture_count: int, max_print_copies: int
+        self,
+        first_countdown_seconds: int,
+        countdown_seconds: int,
+        capture_count: int,
+        max_print_copies: int,
     ) -> None:
+        self.first_countdown_spin.setValue(first_countdown_seconds)
         self.countdown_spin.setValue(countdown_seconds)
         self.capture_count_spin.setValue(capture_count)
         self.max_print_copies_spin.setValue(max_print_copies)
@@ -90,6 +97,7 @@ class AdminPage(QWidget):
 
     def _save(self) -> None:
         self.save_requested.emit(
+            self.first_countdown_spin.value(),
             self.countdown_spin.value(),
             self.capture_count_spin.value(),
             self.max_print_copies_spin.value(),

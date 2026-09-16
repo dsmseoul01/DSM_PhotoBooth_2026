@@ -9,6 +9,7 @@ def test_default_project_config_loads() -> None:
     config = load_config(
         root / "config" / "config.json", root, load_operator_settings=False
     )
+    assert config.first_countdown_seconds == 10
     assert config.countdown_seconds == 8
     assert config.countdown_start == 8
     assert config.photo_count == 4
@@ -66,5 +67,6 @@ def test_legacy_countdown_camera_and_layout_keys_still_load(tmp_path: Path) -> N
     config = load_config(path, tmp_path, load_operator_settings=False)
 
     assert config.countdown_seconds == 5
+    assert config.first_countdown_seconds == 5
     assert config.camera_mode == "mock"
     assert config.default_layout_id == "vertical_strip"

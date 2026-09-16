@@ -137,3 +137,27 @@ def test_neutral_selection_preview_uses_slots_without_decoration(tmp_path: Path)
         assert preview.getpixel((20, 20))[:3] == (63, 63, 63)
     finally:
         preview.close()
+
+
+def test_vertical_selection_preview_shows_two_copies_and_cut_guide(
+    tmp_path: Path,
+) -> None:
+    config = project_config()
+    composer = PhotoComposer(
+        (1200, 1800),
+        config.output_dpi,
+        config.jpeg_quality,
+        config.layouts,
+        config.frame_path,
+    )
+    sources = make_sources(tmp_path)
+
+    preview = composer.render_neutral_preview(
+        sources, "vertical_strip", preview_size=(1200, 1800)
+    )
+    try:
+        assert preview.getpixel((300, 250))[:3] == (226, 59, 59)
+        assert preview.getpixel((900, 250))[:3] == (226, 59, 59)
+        assert preview.getpixel((600, 100))[:3] == (208, 208, 208)
+    finally:
+        preview.close()

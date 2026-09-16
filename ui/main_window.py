@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Qt, Slot
 from PySide6.QtGui import QCloseEvent, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
+    QDialog,
     QInputDialog,
     QLineEdit,
     QMainWindow,
@@ -18,12 +19,14 @@ from PySide6.QtWidgets import (
 from camera.base import CameraController
 from camera.mock_controller import MockCameraController
 from core.config import AppConfig
+from core.contact_repository import SQLiteContactRepository
 from core.operator_settings import OperatorSettings, OperatorSettingsStore
 from core.session import PhotoSession, SessionManager
 from photo.composer import PhotoComposer
 from printer.base import PrinterController
 from printer.mock_controller import MockPrinterController
 from ui.admin_page import AdminPage
+from ui.contact_dialog import ContactDialog
 from ui.frame_design_page import FrameDesignPage
 from ui.frame_selection_page import FrameSelectionPage
 from ui.photo_selection_page import PhotoSelectionPage
@@ -42,6 +45,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config = config
         self._logger = logging.getLogger("dsm_photo_booth")
+        for warning in config.frame_scan_warnings:
+            self._logger.warning("프레임 탐색: %s", warning)
         self._thread: QThread | None = None
         self._worker: CaptureWorker | None = None
         self._print_thread: QThread | None = None
@@ -69,6 +74,13 @@ class MainWindow(QMainWindow):
         self._selected_frame_id = ""
         self._session_manager = SessionManager(config.session_directory)
         self._settings_store = OperatorSettingsStore(config.operator_settings_path)
+        try:
+            self._contact_repository: SQLiteContactRepository | None = (
+                SQLiteContactRepository(config.contact_database_path)
+            )
+        except Exception:
+            self._contact_repository = None
+            self._logger.exception("연락처 저장소 초기화 실패")
         self._camera = self._make_camera()
         self._printer = self._make_printer()
         self._composer = PhotoComposer(
@@ -125,6 +137,7 @@ class MainWindow(QMainWindow):
         )
         self.result_page.retake_requested.connect(self.return_home_after_result)
         self.result_page.print_requested.connect(self.start_print)
+        self.result_page.receive_requested.connect(self.open_contact_dialog)
         self._connect_camera()
         self._connect_printer()
         self.show_waiting()
@@ -232,6 +245,7 @@ class MainWindow(QMainWindow):
                 self.waiting_page.show_error("관리자 PIN이 올바르지 않습니다.")
             return False
         self.admin_page.set_values(
+            self.config.first_countdown_seconds,
             self.config.countdown_seconds,
             self.config.capture_count,
             self.config.max_print_copies,
@@ -239,24 +253,33 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.admin_page)
         return True
 
-    @Slot(int, int, int)
+    @Slot(int, int, int, int)
     def _save_operator_settings(
-        self, countdown_seconds: int, capture_count: int, max_print_copies: int
+        self,
+        first_countdown_seconds: int,
+        countdown_seconds: int,
+        capture_count: int,
+        max_print_copies: int,
     ) -> None:
         try:
             settings = OperatorSettings(
-                countdown_seconds, capture_count, max_print_copies
+                countdown_seconds,
+                capture_count,
+                max_print_copies,
+                first_countdown_seconds,
             )
             self._settings_store.save(settings)
             self.config = replace(
                 self.config,
+                first_countdown_seconds=int(settings.first_countdown_seconds),
                 countdown_seconds=settings.countdown_seconds,
                 capture_count=settings.capture_count,
                 max_print_copies=settings.max_print_copies,
             )
             self.result_page.set_max_print_copies(settings.max_print_copies)
             self._logger.info(
-                "관리자 설정 적용: countdown=%s, capture_count=%s, max_print=%s",
+                "관리자 설정 적용: first_countdown=%s, countdown=%s, capture_count=%s, max_print=%s",
+                settings.first_countdown_seconds,
                 settings.countdown_seconds,
                 settings.capture_count,
                 settings.max_print_copies,
@@ -298,7 +321,7 @@ class MainWindow(QMainWindow):
         self._current_session = session
 
         self.shooting_page.update_countdown(
-            self.config.countdown_seconds, 1, self.config.capture_count
+            self.config.first_countdown_seconds, 1, self.config.capture_count
         )
         self.shooting_page.set_home_enabled(True)
         self.stack.setCurrentWidget(self.shooting_page)
@@ -593,6 +616,43 @@ class MainWindow(QMainWindow):
         self._worker.cancel()
         self._logger.info("사용자가 촬영 중 처음으로 복귀 요청")
         return True
+
+    @Slot()
+    def open_contact_dialog(self) -> None:
+        if (
+            self._is_busy()
+            or self._current_session is None
+            or self._current_result_path is None
+        ):
+            return
+        if self._contact_repository is None:
+            self.result_page.delivery_status.setText(
+                "연락처를 저장할 수 없습니다. 관리자에게 알려 주세요."
+            )
+            return
+        dialog = ContactDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            saved_count = self._contact_repository.save_request(
+                self._current_session.session_id,
+                self._current_result_path,
+                dialog.phone_numbers,
+            )
+            self._logger.info(
+                "사진 전달 신청 저장: session=%s, contacts=%s",
+                self._current_session.session_id,
+                saved_count,
+            )
+            self.result_page.show_delivery_complete()
+        except Exception:
+            self._logger.exception(
+                "사진 전달 신청 저장 실패: session=%s",
+                self._current_session.session_id,
+            )
+            self.result_page.delivery_status.setText(
+                "신청을 저장하지 못했습니다. 관리자에게 알려 주세요."
+            )
 
     @Slot()
     def start_print(self) -> None:

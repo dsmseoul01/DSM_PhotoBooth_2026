@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -23,6 +24,7 @@ class PhotoChoiceCard(QFrame):
     def __init__(self, index: int, path: Path) -> None:
         super().__init__()
         self.index = index
+        self._source_pixmap = QPixmap(str(path))
         self.setObjectName("photoChoiceCard")
         self.setProperty("photoSelected", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -33,18 +35,12 @@ class PhotoChoiceCard(QFrame):
         self.thumbnail = QLabel()
         self.thumbnail.setObjectName("photoThumbnail")
         self.thumbnail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.thumbnail.setMinimumHeight(82)
+        self.thumbnail.setMinimumSize(190, 112)
+        self.thumbnail.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self.thumbnail.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        pixmap = QPixmap(str(path))
-        if not pixmap.isNull():
-            self.thumbnail.setPixmap(
-                pixmap.scaled(
-                    180,
-                    108,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
+        self._refresh_thumbnail()
         self.badge = QLabel()
         self.badge.setObjectName("selectionBadge")
         self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -52,6 +48,21 @@ class PhotoChoiceCard(QFrame):
         self.badge.hide()
         layout.addWidget(self.thumbnail, 1)
         layout.addWidget(self.badge)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._refresh_thumbnail()
+
+    def _refresh_thumbnail(self) -> None:
+        if self._source_pixmap.isNull() or self.thumbnail.size().isEmpty():
+            return
+        self.thumbnail.setPixmap(
+            self._source_pixmap.scaled(
+                self.thumbnail.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
 
     def set_selection_number(self, number: int | None) -> None:
         selected = number is not None
@@ -79,8 +90,8 @@ class PhotoSelectionPage(QWidget):
         self.cards: list[PhotoChoiceCard] = []
         self._preview_pixmap = QPixmap()
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(38, 28, 38, 32)
-        outer.setSpacing(15)
+        outer.setContentsMargins(24, 18, 24, 24)
+        outer.setSpacing(10)
 
         title = QLabel("사진 4장을 선택해 주세요")
         title.setObjectName("title")
@@ -89,12 +100,12 @@ class PhotoSelectionPage(QWidget):
         self.guide.setObjectName("subtitle")
         self.guide.setAlignment(Qt.AlignmentFlag.AlignCenter)
         content = QHBoxLayout()
-        content.setSpacing(20)
+        content.setSpacing(24)
         self.grid_host = QWidget()
         self.grid = QGridLayout(self.grid_host)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(16)
-        self.grid.setVerticalSpacing(14)
+        self.grid.setHorizontalSpacing(18)
+        self.grid.setVerticalSpacing(16)
         preview_panel = QVBoxLayout()
         preview_title = QLabel("사진 배치 미리보기")
         preview_title.setObjectName("previewTitle")
@@ -102,11 +113,11 @@ class PhotoSelectionPage(QWidget):
         self.final_preview = QLabel("사진을 순서대로 선택해 주세요")
         self.final_preview.setObjectName("finalFramePreview")
         self.final_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.final_preview.setMinimumSize(250, 375)
+        self.final_preview.setMinimumSize(320, 480)
         preview_panel.addWidget(preview_title)
         preview_panel.addWidget(self.final_preview, 1)
-        content.addWidget(self.grid_host, 3)
-        content.addLayout(preview_panel, 2)
+        content.addWidget(self.grid_host, 5)
+        content.addLayout(preview_panel, 4)
         self.selection_status = QLabel("0 / 4 선택")
         self.selection_status.setObjectName("selectionStatus")
         self.selection_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -130,7 +141,7 @@ class PhotoSelectionPage(QWidget):
         for index, path in enumerate(paths):
             card = PhotoChoiceCard(index, path)
             card.clicked.connect(self.select_index)
-            self.grid.addWidget(card, index // 3, index % 3)
+            self.grid.addWidget(card, index // 2, index % 2)
             self.cards.append(card)
         self.set_busy(False)
         self._refresh_selection()

@@ -49,7 +49,12 @@ class CaptureWorker(QObject):
                 self.camera.connect()
 
             for photo_number in range(1, self.config.capture_count + 1):
-                for remaining in range(self.config.countdown_seconds, -1, -1):
+                countdown_seconds = (
+                    self.config.first_countdown_seconds
+                    if photo_number == 1
+                    else self.config.countdown_seconds
+                )
+                for remaining in range(countdown_seconds, -1, -1):
                     if self._cancelled:
                         raise InterruptedError("촬영이 취소되었습니다.")
                     self.countdown_changed.emit(

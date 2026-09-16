@@ -12,10 +12,15 @@ class OperatorSettings:
     countdown_seconds: int
     capture_count: int
     max_print_copies: int
+    first_countdown_seconds: int | None = None
 
     def __post_init__(self) -> None:
+        if self.first_countdown_seconds is None:
+            object.__setattr__(self, "first_countdown_seconds", self.countdown_seconds)
         if not 3 <= self.countdown_seconds <= 10:
-            raise ValueError("카운트다운은 3~10초 사이여야 합니다.")
+            raise ValueError("이후 촬영 카운트다운은 3~10초 사이여야 합니다.")
+        if not 3 <= int(self.first_countdown_seconds) <= 15:
+            raise ValueError("첫 촬영 카운트다운은 3~15초 사이여야 합니다.")
         if not 4 <= self.capture_count <= 8:
             raise ValueError("촬영 장수는 4~8장 사이여야 합니다.")
         if not 1 <= self.max_print_copies <= 8:
@@ -42,6 +47,12 @@ class OperatorSettingsStore:
                 capture_count=int(data.get("capture_count", defaults.capture_count)),
                 max_print_copies=int(
                     data.get("max_print_copies", defaults.max_print_copies)
+                ),
+                first_countdown_seconds=int(
+                    data.get(
+                        "first_countdown_seconds",
+                        defaults.first_countdown_seconds,
+                    )
                 ),
             )
         except Exception:

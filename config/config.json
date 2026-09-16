@@ -1,4 +1,5 @@
 {
+  "first_countdown_seconds": 10,
   "countdown_seconds": 8,
   "countdown_interval_ms": 1000,
   "photo_count": 4,
@@ -19,10 +20,12 @@
   "kiosk_fullscreen": false,
   "admin_pin": "1234",
   "operator_settings_path": "config/operator_settings.json",
+  "contact_database_path": "data/contact_requests.sqlite3",
   "default_layout_id": "grid_2x2",
   "layouts": {
     "grid_2x2": {
       "display_name": "2×2 4컷",
+      "frame_directory": "assets/frames/grid_2x2",
       "background_color": "#ffffff",
       "copy_width": 1200,
       "copy_offsets": [[0, 0]],
@@ -58,6 +61,7 @@
     },
     "vertical_strip": {
       "display_name": "세로 4컷",
+      "frame_directory": "assets/frames/vertical_strip",
       "background_color": "#ffffff",
       "copy_width": 600,
       "copy_offsets": [[0, 0], [600, 0]],

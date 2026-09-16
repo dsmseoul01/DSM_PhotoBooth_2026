@@ -10,11 +10,13 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtGui import QColor, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core.config import load_config  # noqa: E402
 from core.operator_settings import OperatorSettings, OperatorSettingsStore  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402
+from ui.frame_design_page import FrameDesignPage  # noqa: E402
 from ui.result_page import ResultPage  # noqa: E402
 from ui.shooting_page import ShootingPage  # noqa: E402
 
@@ -38,6 +40,7 @@ def fast_config(tmp_path: Path):
     )
     return replace(
         base_config,
+        first_countdown_seconds=1,
         countdown_seconds=1,
         countdown_interval_ms=1,
         mock_capture_delay_ms=0,
@@ -45,6 +48,7 @@ def fast_config(tmp_path: Path):
         session_directory=tmp_path / "sessions",
         mock_source_directory=tmp_path / "empty_sources",
         operator_settings_path=tmp_path / "operator_settings.json",
+        contact_database_path=tmp_path / "contact_requests.sqlite3",
     )
 
 
@@ -139,6 +143,27 @@ def test_shooting_page_labels_capture_progress() -> None:
     assert page.countdown.text() == "5"
 
 
+def test_frame_design_page_keeps_large_cards_for_more_than_four_frames() -> None:
+    app = QApplication.instance() or QApplication([])
+    page = FrameDesignPage()
+    frames = [
+        {"id": f"frame_{index}", "display_name": f"프레임 {index}"}
+        for index in range(6)
+    ]
+    previews: dict[str, QPixmap] = {}
+    for frame in frames:
+        preview = QPixmap(300, 450)
+        preview.fill(QColor("#808080"))
+        previews[str(frame["id"])] = preview
+
+    page.set_frames("2×2 4컷", frames, previews, "frame_0")
+    app.processEvents()
+
+    assert len(page.cards) == 6
+    assert all(card.width() == 250 for card in page.cards.values())
+    assert page.card_host.minimumWidth() > 1200
+
+
 def test_print_copy_controls_respect_minimum_and_admin_maximum() -> None:
     app = QApplication.instance() or QApplication([])
     page = ResultPage()
@@ -166,19 +191,20 @@ def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
     assert not window.open_admin_with_pin("wrong")
     assert window.open_admin_with_pin(config.admin_pin)
     assert window.stack.currentWidget() is window.admin_page
-    window.admin_page.set_values(6, 7, 8)
+    window.admin_page.set_values(10, 6, 7, 8)
     window.admin_page._save()
     app.processEvents()
 
     assert window.stack.currentWidget() is window.waiting_page
+    assert window.config.first_countdown_seconds == 10
     assert window.config.countdown_seconds == 6
     assert window.config.capture_count == 7
     assert window.config.max_print_copies == 8
     assert window.result_page.max_print_copies == 8
     saved = OperatorSettingsStore(config.operator_settings_path).load(
-        OperatorSettings(8, 4, 1)
+        OperatorSettings(8, 4, 1, 10)
     )
-    assert saved == OperatorSettings(6, 7, 8)
+    assert saved == OperatorSettings(6, 7, 8, 10)
     window.close()
 
 
@@ -267,7 +293,10 @@ def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
 def test_close_stops_active_capture_thread(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     config = replace(
-        fast_config(tmp_path), countdown_seconds=20, countdown_interval_ms=50
+        fast_config(tmp_path),
+        first_countdown_seconds=20,
+        countdown_seconds=20,
+        countdown_interval_ms=50,
     )
     window = MainWindow(config)
     window.start_capture("grid_2x2")
@@ -283,7 +312,10 @@ def test_close_stops_active_capture_thread(tmp_path: Path) -> None:
 def test_capture_home_safely_cancels_and_returns_to_waiting(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     config = replace(
-        fast_config(tmp_path), countdown_seconds=20, countdown_interval_ms=50
+        fast_config(tmp_path),
+        first_countdown_seconds=20,
+        countdown_seconds=20,
+        countdown_interval_ms=50,
     )
     window = MainWindow(config)
     window.start_capture("grid_2x2")

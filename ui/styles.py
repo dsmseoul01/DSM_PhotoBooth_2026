@@ -97,6 +97,20 @@ QLabel#frameDesignThumbnail {
     border-radius: 10px;
     color: #b0b0b0;
 }
+QScrollArea#frameCardScroll { background: transparent; border: none; }
+QScrollArea#frameCardScroll > QWidget > QWidget { background: transparent; }
+QScrollBar:horizontal {
+    height: 18px;
+    background: #242424;
+    border-radius: 9px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal {
+    min-width: 70px;
+    background: #707070;
+    border-radius: 7px;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QLabel#designCheck { color: #ffffff; font-size: 16px; font-weight: 800; }
 QLabel#cardTitle { font-size: 26px; font-weight: 800; }
 QLabel#cardDescription { font-size: 16px; color: #a3a3a3; }
@@ -128,11 +142,11 @@ QFrame#photoChoiceCard:hover { border-color: #777777; }
 QFrame#photoChoiceCard[photoSelected="true"] { border-color: #ffffff; }
 QLabel#photoThumbnail { background: #111111; border-radius: 8px; }
 QLabel#selectionBadge {
-    min-height: 30px;
+    min-height: 38px;
     border-radius: 8px;
     background: #ffffff;
     color: #090909;
-    font-size: 17px;
+    font-size: 22px;
     font-weight: 900;
 }
 QLabel#selectionStatus { color: #d0d0d0; font-size: 18px; }
@@ -146,6 +160,29 @@ QLabel#finalFramePreview {
 }
 QLabel#copyTitle { color: #a3a3a3; font-size: 17px; }
 QLabel#copyCount { min-width: 52px; color: #ffffff; font-size: 28px; font-weight: 800; }
+QLabel#deliveryStatus { min-height: 26px; color: #f4f4f4; font-size: 18px; }
+QLabel#contactTitle { font-size: 28px; font-weight: 800; }
+QLineEdit#contactInput {
+    min-height: 58px;
+    padding: 0 16px;
+    border: 2px solid #444444;
+    border-radius: 12px;
+    background: #222222;
+    color: #ffffff;
+    font-size: 22px;
+}
+QLineEdit#contactInput:focus { border-color: #ffffff; }
+QPushButton#contactDeleteButton {
+    min-width: 82px;
+    min-height: 58px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: #303030;
+    color: #eeeeee;
+    font-size: 18px;
+}
+QCheckBox#contactConsent { spacing: 14px; font-size: 18px; color: #d0d0d0; }
+QCheckBox#contactConsent::indicator { width: 30px; height: 30px; }
 QPushButton#copyButton {
     min-width: 72px;
     max-width: 72px;

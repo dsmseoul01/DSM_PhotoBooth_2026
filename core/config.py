@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.frame_catalog import discover_frames
 from core.operator_settings import OperatorSettings, OperatorSettingsStore
 
 
 @dataclass(frozen=True)
 class AppConfig:
     project_root: Path
+    first_countdown_seconds: int
     countdown_seconds: int
     countdown_interval_ms: int
     photo_count: int
@@ -31,8 +33,10 @@ class AppConfig:
     kiosk_fullscreen: bool
     admin_pin: str
     operator_settings_path: Path
+    contact_database_path: Path
     default_layout_id: str
     layouts: dict[str, dict[str, Any]]
+    frame_scan_warnings: tuple[str, ...]
 
     @property
     def countdown_start(self) -> int:
@@ -89,6 +93,7 @@ def load_config(
         data = json.load(config_file)
 
     countdown = int(data.get("countdown_seconds", data.get("countdown_start", 8)))
+    first_countdown = int(data.get("first_countdown_seconds", countdown))
     photo_count = int(data.get("photo_count", 4))
     capture_count = int(data.get("capture_count", photo_count))
     max_print_copies = int(data.get("max_print_copies", 1))
@@ -96,6 +101,8 @@ def load_config(
     height = int(data.get("output_height", 1800))
     if countdown < 0:
         raise ValueError("countdown_seconds는 0 이상이어야 합니다.")
+    if first_countdown < 0:
+        raise ValueError("first_countdown_seconds는 0 이상이어야 합니다.")
     if photo_count < 1:
         raise ValueError("photo_count는 1 이상이어야 합니다.")
     if capture_count < photo_count:
@@ -122,6 +129,7 @@ def load_config(
     default_layout_id = str(data.get("default_layout_id", next(iter(layouts), "")))
     if default_layout_id not in layouts:
         raise ValueError("default_layout_id가 layouts에 존재하지 않습니다.")
+    frame_scan_warnings: list[str] = []
     for layout_id, layout in layouts.items():
         if len(layout.get("photo_slots", [])) != photo_count:
             raise ValueError(
@@ -139,15 +147,38 @@ def load_config(
             frame["display_name"] = str(frame.get("display_name", frame_id))
             frame["path"] = _resolve(root, str(frame.get("path", "")))
             normalized_frames.append(frame)
-        layout["frames"] = normalized_frames
+        frame_directory = _resolve(
+            root,
+            str(
+                layout.get(
+                    "frame_directory", f"assets/frames/{layout_id}"
+                )
+            ),
+        )
+        layout["frame_directory"] = frame_directory
+        discovered_frames, warnings = discover_frames(
+            frame_directory,
+            normalized_frames,
+            (width, height),
+            list(layout.get("photo_slots", [])),
+            list(layout.get("copy_offsets", [[0, 0]])),
+        )
+        layout["frames"] = discovered_frames
+        frame_scan_warnings.extend(f"{layout_id}: {message}" for message in warnings)
         default_frame_id = str(layout.get("default_frame_id", ""))
-        if normalized_frames and default_frame_id not in frame_ids:
-            raise ValueError(f"{layout_id}의 default_frame_id가 frames에 없습니다.")
+        discovered_ids = {str(frame["id"]) for frame in discovered_frames}
+        if discovered_frames and default_frame_id not in discovered_ids:
+            layout["default_frame_id"] = str(discovered_frames[0]["id"])
+            frame_scan_warnings.append(
+                f"{layout_id}: 기본 프레임을 찾지 못해 {discovered_frames[0]['id']} 사용"
+            )
 
     operator_settings_path = _resolve(
         root, data.get("operator_settings_path", "config/operator_settings.json")
     )
-    defaults = OperatorSettings(countdown, capture_count, max_print_copies)
+    defaults = OperatorSettings(
+        countdown, capture_count, max_print_copies, first_countdown
+    )
     effective_settings = (
         OperatorSettingsStore(operator_settings_path).load(defaults)
         if load_operator_settings
@@ -156,6 +187,7 @@ def load_config(
 
     return AppConfig(
         project_root=root,
+        first_countdown_seconds=effective_settings.first_countdown_seconds,
         countdown_seconds=effective_settings.countdown_seconds,
         countdown_interval_ms=max(1, int(data.get("countdown_interval_ms", 1000))),
         photo_count=photo_count,
@@ -176,6 +208,10 @@ def load_config(
         kiosk_fullscreen=bool(data.get("kiosk_fullscreen", False)),
         admin_pin=str(data.get("admin_pin", "1234")),
         operator_settings_path=operator_settings_path,
+        contact_database_path=_resolve(
+            root, data.get("contact_database_path", "data/contact_requests.sqlite3")
+        ),
         default_layout_id=default_layout_id,
         layouts=layouts,
+        frame_scan_warnings=tuple(frame_scan_warnings),
     )

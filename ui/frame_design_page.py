@@ -9,6 +9,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
+    QScroller,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -25,6 +28,8 @@ class FrameDesignCard(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(title)
+        self.setFixedWidth(250)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 12)
@@ -33,16 +38,11 @@ class FrameDesignCard(QFrame):
         self.thumbnail = QLabel("미리보기 없음")
         self.thumbnail.setObjectName("frameDesignThumbnail")
         self.thumbnail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.thumbnail.setMinimumSize(130, 195)
-        if not preview.isNull():
-            self.thumbnail.setPixmap(
-                preview.scaled(
-                    180,
-                    270,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
+        self.thumbnail.setMinimumSize(210, 315)
+        self.thumbnail.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        self._refresh_thumbnail()
         self.title_label = QLabel(title)
         self.title_label.setObjectName("cardTitle")
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -55,6 +55,21 @@ class FrameDesignCard(QFrame):
         layout.addWidget(self.thumbnail, 1)
         layout.addWidget(self.title_label)
         layout.addWidget(self.check)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._refresh_thumbnail()
+
+    def _refresh_thumbnail(self) -> None:
+        if self.source_preview.isNull() or self.thumbnail.size().isEmpty():
+            return
+        self.thumbnail.setPixmap(
+            self.source_preview.scaled(
+                self.thumbnail.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
 
     def set_selected(self, selected: bool) -> None:
         self.setProperty("cardSelected", selected)
@@ -100,6 +115,22 @@ class FrameDesignPage(QWidget):
         self.card_layout = QHBoxLayout(self.card_host)
         self.card_layout.setContentsMargins(0, 0, 0, 0)
         self.card_layout.setSpacing(16)
+        self.card_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.card_scroll = QScrollArea()
+        self.card_scroll.setObjectName("frameCardScroll")
+        self.card_scroll.setWidgetResizable(True)
+        self.card_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.card_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.card_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.card_scroll.setWidget(self.card_host)
+        QScroller.grabGesture(
+            self.card_scroll.viewport(),
+            QScroller.ScrollerGestureType.LeftMouseButtonGesture,
+        )
 
         buttons = QHBoxLayout()
         back_button = QPushButton("뒤로")
@@ -112,7 +143,7 @@ class FrameDesignPage(QWidget):
 
         layout.addWidget(title)
         layout.addWidget(self.subtitle)
-        layout.addWidget(self.card_host, 1)
+        layout.addWidget(self.card_scroll, 1)
         layout.addLayout(buttons)
 
     def set_frames(
@@ -136,8 +167,9 @@ class FrameDesignPage(QWidget):
                 previews.get(frame_id, QPixmap()),
             )
             card.clicked.connect(self.select_frame)
-            self.card_layout.addWidget(card, 1)
+            self.card_layout.addWidget(card)
             self.cards[frame_id] = card
+        self.card_host.setMinimumWidth(max(1, len(frames)) * 250 + max(0, len(frames) - 1) * 16)
         self.select_frame(default_frame_id)
 
     def reset(self) -> None:
