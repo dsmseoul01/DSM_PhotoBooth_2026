@@ -56,8 +56,8 @@ QPushButton:disabled { background: #3a3a3a; color: #858585; }
 QPushButton#secondary { background: #303030; color: #eeeeee; }
 QPushButton#secondary:hover { background: #3a3a3a; }
 QPushButton#compactSecondary {
-    min-width: 190px;
-    max-width: 240px;
+    min-width: 210px;
+    max-width: 260px;
     min-height: 48px;
     padding: 4px 20px;
     border: 1px solid #4a4a4a;
@@ -200,8 +200,8 @@ QLabel#finalFramePreview {
     color: #858585;
     padding: 8px;
 }
-QLabel#copyTitle { color: #a3a3a3; font-size: 17px; }
-QLabel#copyCount { min-width: 52px; color: #ffffff; font-size: 28px; font-weight: 800; }
+QLabel#copyTitle { color: #a3a3a3; font-size: 20px; }
+QLabel#copyCount { min-width: 64px; color: #ffffff; font-size: 34px; font-weight: 800; }
 QLabel#deliveryStatus { min-height: 26px; color: #f4f4f4; font-size: 18px; }
 QLabel#contactTitle { font-size: 28px; font-weight: 800; }
 QLineEdit#contactInput {
@@ -243,11 +243,12 @@ QPushButton#keypadButton:hover, QPushButton#keypadActionButton:hover {
 QPushButton#keypadActionButton { font-size: 21px; color: #dddddd; }
 QCheckBox#contactConsent { spacing: 18px; font-size: 18px; color: #e2e2e2; }
 QPushButton#copyButton {
-    min-width: 72px;
-    max-width: 72px;
-    min-height: 66px;
+    min-width: 80px;
+    max-width: 80px;
+    min-height: 72px;
+    max-height: 72px;
     padding: 0;
     border-radius: 12px;
-    font-size: 30px;
+    font-size: 34px;
 }
 """
