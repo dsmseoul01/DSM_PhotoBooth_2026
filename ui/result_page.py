@@ -134,6 +134,10 @@ class ResultPage(QWidget):
     def can_print_selected_copies(self) -> bool:
         return 1 <= self.selected_print_copies <= self.remaining_print_copies
 
+    @staticmethod
+    def print_confirmation_text(copies: int) -> str:
+        return f"선택한 수량 {copies}장을 인쇄합니다."
+
     def reprint_confirmation_text(self, copies: int) -> str:
         projected_total = self.total_printed_copies + copies
         return (

@@ -112,7 +112,7 @@ def select_photos_and_finish(
 
 @pytest.mark.parametrize("layout_id", ["grid_2x2", "vertical_strip"])
 def test_full_gui_capture_and_mock_print_flow(
-    tmp_path: Path, layout_id: str
+    tmp_path: Path, layout_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow(fast_config(tmp_path))
@@ -157,6 +157,7 @@ def test_full_gui_capture_and_mock_print_flow(
     window.result_page.increase_copies()
     window.result_page.increase_copies()
     assert window.result_page.selected_print_copies == 3
+    monkeypatch.setattr(window, "_confirm_print", lambda copies: True)
     window.result_page.print_button.click()
     window.start_print()  # A duplicate request while busy must be ignored.
     wait_until(app, lambda: window._print_thread is None)
@@ -317,24 +318,41 @@ def test_print_copy_controls_respect_minimum_and_admin_maximum() -> None:
     app.processEvents()
 
 
-def test_reprint_requires_confirmation_and_respects_session_maximum(
+def test_print_and_reprint_require_confirmation_and_respect_session_maximum(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = QApplication.instance() or QApplication([])
     window = prepare_print_result(tmp_path, maximum=4)
+    print_confirmations: list[int] = []
     confirmations: list[int] = []
+
+    def confirm_print(copies: int) -> bool:
+        print_confirmations.append(copies)
+        return len(print_confirmations) > 1
 
     def confirm_reprint(copies: int) -> bool:
         confirmations.append(copies)
         return len(confirmations) > 1
 
+    monkeypatch.setattr(window, "_confirm_print", confirm_print)
     monkeypatch.setattr(window, "_confirm_reprint", confirm_reprint)
     window.result_page.increase_copies()
     assert window.result_page.selected_print_copies == 2
+    assert window.result_page.print_confirmation_text(2) == (
+        "선택한 수량 2장을 인쇄합니다."
+    )
 
-    window.result_page.print_button.click()
+    window.result_page.print_button.click()  # The first print is cancelled.
+    app.processEvents()
+    assert print_confirmations == [2]
+    assert window._print_thread is None
+    assert window.result_page.total_printed_copies == 0
+    assert window._printer.print_count == 0
+
+    window.result_page.print_button.click()  # The first print is accepted.
     wait_until(app, lambda: window._print_thread is None)
-    assert confirmations == []  # The first print has no confirmation dialog.
+    assert print_confirmations == [2, 2]
+    assert confirmations == []
     assert window.result_page.total_printed_copies == 2
     assert window.result_page.remaining_print_copies == 2
     assert not window.result_page.plus_button.isEnabled()
@@ -365,9 +383,12 @@ def test_reprint_requires_confirmation_and_respects_session_maximum(
     close_test_window(window)
 
 
-def test_print_failure_does_not_increase_session_total(tmp_path: Path) -> None:
+def test_print_failure_does_not_increase_session_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     app = QApplication.instance() or QApplication([])
     window = prepare_print_result(tmp_path, maximum=4)
+    monkeypatch.setattr(window, "_confirm_print", lambda copies: True)
     window._printer.disconnect()
 
     window.result_page.print_button.click()
@@ -388,6 +409,7 @@ def test_failed_reprint_preserves_previous_success_total(
 ) -> None:
     app = QApplication.instance() or QApplication([])
     window = prepare_print_result(tmp_path, maximum=4)
+    monkeypatch.setattr(window, "_confirm_print", lambda copies: True)
     monkeypatch.setattr(window, "_confirm_reprint", lambda copies: True)
 
     window.result_page.print_button.click()

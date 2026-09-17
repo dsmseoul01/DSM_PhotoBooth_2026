@@ -743,11 +743,14 @@ class MainWindow(QMainWindow):
             or not self.result_page.can_print_selected_copies()
         ):
             return
-        self._current_print_copies = self.result_page.selected_print_copies
-        if self.result_page.is_reprint and not self._confirm_reprint(
-            self._current_print_copies
-        ):
+        requested_copies = self.result_page.selected_print_copies
+        if self.result_page.is_reprint:
+            confirmed = self._confirm_reprint(requested_copies)
+        else:
+            confirmed = self._confirm_print(requested_copies)
+        if not confirmed:
             return
+        self._current_print_copies = requested_copies
         self.result_page.begin_print()
         self._pending_print_success = False
         self._pending_print_error = ""
@@ -767,6 +770,18 @@ class MainWindow(QMainWindow):
         self._print_thread = thread
         self._print_worker = worker
         thread.start()
+
+    def _confirm_print(self, copies: int) -> bool:
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle("인쇄")
+        dialog.setText("인쇄할까요?")
+        dialog.setInformativeText(self.result_page.print_confirmation_text(copies))
+        cancel_button = dialog.addButton("취소", QMessageBox.ButtonRole.RejectRole)
+        print_button = dialog.addButton("인쇄", QMessageBox.ButtonRole.AcceptRole)
+        dialog.setDefaultButton(cancel_button)
+        dialog.exec()
+        return dialog.clickedButton() is print_button
 
     def _confirm_reprint(self, copies: int) -> bool:
         dialog = QMessageBox(self)
