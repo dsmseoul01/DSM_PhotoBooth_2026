@@ -201,6 +201,10 @@ QLineEdit#contactInput {
     font-size: 22px;
 }
 QLineEdit#contactInput:focus { border-color: #ffffff; }
+QLineEdit#contactInput[contactActive="true"] {
+    background: #292929;
+    border-color: #ffffff;
+}
 QPushButton#contactDeleteButton {
     min-width: 82px;
     min-height: 58px;
@@ -210,6 +214,20 @@ QPushButton#contactDeleteButton {
     color: #eeeeee;
     font-size: 18px;
 }
+QPushButton#keypadButton, QPushButton#keypadActionButton {
+    min-width: 88px;
+    min-height: 68px;
+    padding: 0;
+    border-radius: 12px;
+    background: #303030;
+    color: #ffffff;
+    font-size: 28px;
+    font-weight: 800;
+}
+QPushButton#keypadButton:hover, QPushButton#keypadActionButton:hover {
+    background: #3b3b3b;
+}
+QPushButton#keypadActionButton { font-size: 21px; color: #dddddd; }
 QCheckBox#contactConsent { spacing: 18px; font-size: 18px; color: #e2e2e2; }
 QPushButton#copyButton {
     min-width: 72px;

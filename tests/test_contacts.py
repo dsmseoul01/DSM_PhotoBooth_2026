@@ -7,6 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
 from core.contact_repository import SQLiteContactRepository  # noqa: E402
@@ -31,7 +32,7 @@ def test_contact_dialog_deduplicates_and_limits_rows() -> None:
     dialog = ContactDialog()
     for _ in range(8):
         dialog.add_contact_row()
-    assert len(dialog.rows) == 6
+    assert len(dialog.rows) == 4
     for index, row in enumerate(dialog.rows):
         row.input.setText(
             "010-1234-5678" if index < 2 else f"010-1234-56{78 + index:02d}"
@@ -43,7 +44,70 @@ def test_contact_dialog_deduplicates_and_limits_rows() -> None:
 
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert dialog.phone_numbers.count("01012345678") == 1
-    assert len(dialog.phone_numbers) == 5
+    assert len(dialog.phone_numbers) == 3
+
+
+def test_touch_keypad_formats_backspaces_clears_and_limits_to_eleven_digits() -> None:
+    app = QApplication.instance() or QApplication([])
+    dialog = ContactDialog()
+
+    for digit in "01012345678":
+        dialog.keypad_buttons[digit].click()
+    assert dialog.rows[0].input.text() == "010-1234-5678"
+    assert dialog.rows[0].input.digits() == "01012345678"
+
+    dialog.keypad_buttons["←"].click()
+    assert dialog.rows[0].input.text() == "010-1234-567"
+    dialog.keypad_buttons["8"].click()
+    dialog.keypad_buttons["9"].click()
+    assert dialog.rows[0].input.text() == "010-1234-5678"
+
+    dialog.keypad_buttons["지우기"].click()
+    assert dialog.rows[0].input.text() == ""
+    app.processEvents()
+
+
+def test_keypad_edits_only_active_contact_and_new_row_becomes_active() -> None:
+    app = QApplication.instance() or QApplication([])
+    dialog = ContactDialog()
+    first_row = dialog.rows[0]
+    dialog.add_contact_row()
+    second_row = dialog.rows[1]
+
+    for digit in "01098765432":
+        dialog.keypad_buttons[digit].click()
+    assert first_row.input.text() == ""
+    assert second_row.input.text() == "010-9876-5432"
+    assert second_row.input.property("contactActive") is True
+
+    dialog._set_active_row(first_row)
+    for digit in "01012345678":
+        dialog.keypad_buttons[digit].click()
+    assert first_row.input.text() == "010-1234-5678"
+    assert second_row.input.text() == "010-9876-5432"
+    assert first_row.input.property("contactActive") is True
+    assert second_row.input.property("contactActive") is False
+    app.processEvents()
+
+
+def test_physical_keyboard_uses_same_format_and_invalid_length_is_blocked() -> None:
+    app = QApplication.instance() or QApplication([])
+    dialog = ContactDialog()
+    dialog.show()
+    dialog.rows[0].input.setFocus()
+
+    QTest.keyClicks(dialog.rows[0].input, "0101234567899")
+    app.processEvents()
+    assert dialog.rows[0].input.text() == "010-1234-5678"
+    assert dialog.rows[0].input.digits() == "01012345678"
+
+    dialog.rows[0].input.set_digits("0101234567")
+    dialog.consent.setChecked(True)
+    dialog._register()
+    app.processEvents()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert "11자리" in dialog.error_label.text()
+    dialog.close()
 
 
 def test_sqlite_repository_stores_one_session_with_multiple_contacts(

@@ -5,6 +5,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -14,6 +15,55 @@ from PySide6.QtWidgets import (
 )
 
 from core.contact_repository import normalize_phone
+
+
+def format_phone_number(digits: str) -> str:
+    clean = "".join(character for character in digits if character in "0123456789")[
+        :11
+    ]
+    if len(clean) <= 3:
+        return clean
+    if len(clean) <= 7:
+        return f"{clean[:3]}-{clean[3:]}"
+    return f"{clean[:3]}-{clean[3:7]}-{clean[7:]}"
+
+
+class PhoneLineEdit(QLineEdit):
+    activated = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("contactInput")
+        self.setPlaceholderText("010-1234-5678")
+        self.setMaxLength(13)
+        self.setInputMethodHints(Qt.InputMethodHint.ImhDigitsOnly)
+        self.textEdited.connect(self._format_user_input)
+
+    def digits(self) -> str:
+        return "".join(
+            character for character in self.text() if character in "0123456789"
+        )[:11]
+
+    def set_digits(self, digits: str) -> None:
+        self.setText(format_phone_number(digits))
+        self.setCursorPosition(len(self.text()))
+
+    def append_digit(self, digit: str) -> None:
+        if digit in "0123456789" and len(self.digits()) < 11:
+            self.set_digits(self.digits() + digit)
+
+    def remove_last_digit(self) -> None:
+        self.set_digits(self.digits()[:-1])
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        self.activated.emit()
+
+    def _format_user_input(self, value: str) -> None:
+        formatted = format_phone_number(value)
+        if self.text() != formatted:
+            self.setText(formatted)
+        self.setCursorPosition(len(self.text()))
 
 
 class ConsentCheckBox(QCheckBox):
@@ -55,16 +105,15 @@ class ConsentCheckBox(QCheckBox):
 
 class ContactRow(QWidget):
     remove_requested = Signal(object)
+    activated = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        self.input = QLineEdit()
-        self.input.setObjectName("contactInput")
-        self.input.setPlaceholderText("010-1234-5678")
-        self.input.setInputMethodHints(Qt.InputMethodHint.ImhDialableCharactersOnly)
+        self.input = PhoneLineEdit()
+        self.input.activated.connect(lambda: self.activated.emit(self))
         self.delete_button = QPushButton("삭제")
         self.delete_button.setObjectName("contactDeleteButton")
         self.delete_button.clicked.connect(lambda: self.remove_requested.emit(self))
@@ -73,15 +122,17 @@ class ContactRow(QWidget):
 
 
 class ContactDialog(QDialog):
-    MAX_CONTACTS = 6
+    MAX_CONTACTS = 4
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.phone_numbers: list[str] = []
         self.rows: list[ContactRow] = []
+        self._active_row: ContactRow | None = None
+        self.keypad_buttons: dict[str, QPushButton] = {}
         self.setWindowTitle("연락처로 받기")
         self.setModal(True)
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(900)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(34, 30, 34, 30)
@@ -102,6 +153,53 @@ class ContactDialog(QDialog):
         self.error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.error_label.hide()
 
+        keypad = QGridLayout()
+        keypad.setHorizontalSpacing(10)
+        keypad.setVerticalSpacing(10)
+        keypad_items = (
+            ("1", 0, 0, "digit"),
+            ("2", 0, 1, "digit"),
+            ("3", 0, 2, "digit"),
+            ("4", 1, 0, "digit"),
+            ("5", 1, 1, "digit"),
+            ("6", 1, 2, "digit"),
+            ("7", 2, 0, "digit"),
+            ("8", 2, 1, "digit"),
+            ("9", 2, 2, "digit"),
+            ("지우기", 3, 0, "clear"),
+            ("0", 3, 1, "digit"),
+            ("←", 3, 2, "backspace"),
+        )
+        for label, row_index, column_index, action in keypad_items:
+            button = QPushButton(label)
+            button.setObjectName(
+                "keypadButton" if action == "digit" else "keypadActionButton"
+            )
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            if action == "digit":
+                button.clicked.connect(
+                    lambda checked=False, digit=label: self._append_digit(digit)
+                )
+            elif action == "clear":
+                button.clicked.connect(self._clear_active_input)
+            else:
+                button.clicked.connect(self._backspace_active_input)
+            keypad.addWidget(button, row_index, column_index)
+            self.keypad_buttons[label] = button
+
+        input_panel = QVBoxLayout()
+        input_panel.setSpacing(12)
+        input_panel.addLayout(self.rows_host)
+        input_panel.addWidget(self.add_button)
+        input_panel.addStretch(1)
+        input_panel.addWidget(self.consent)
+        input_panel.addWidget(self.error_label)
+
+        content = QHBoxLayout()
+        content.setSpacing(24)
+        content.addLayout(input_panel, 5)
+        content.addLayout(keypad, 4)
+
         buttons = QHBoxLayout()
         cancel = QPushButton("취소")
         cancel.setObjectName("secondary")
@@ -112,10 +210,7 @@ class ContactDialog(QDialog):
         buttons.addWidget(register)
 
         layout.addWidget(title)
-        layout.addLayout(self.rows_host)
-        layout.addWidget(self.add_button)
-        layout.addWidget(self.consent)
-        layout.addWidget(self.error_label)
+        layout.addLayout(content, 1)
         layout.addLayout(buttons)
         self.add_contact_row()
 
@@ -124,18 +219,45 @@ class ContactDialog(QDialog):
             return
         row = ContactRow()
         row.remove_requested.connect(self.remove_contact_row)
+        row.activated.connect(self._set_active_row)
         self.rows.append(row)
         self.rows_host.addWidget(row)
         self._refresh_controls()
-        row.input.setFocus()
+        self._set_active_row(row)
 
     def remove_contact_row(self, row: ContactRow) -> None:
         if len(self.rows) <= 1 or row not in self.rows:
             return
+        was_active = row is self._active_row
         self.rows.remove(row)
         self.rows_host.removeWidget(row)
         row.deleteLater()
+        if was_active:
+            self._set_active_row(self.rows[-1])
         self._refresh_controls()
+
+    def _set_active_row(self, active_row: ContactRow) -> None:
+        if active_row not in self.rows:
+            return
+        self._active_row = active_row
+        for row in self.rows:
+            is_active = row is active_row
+            row.input.setProperty("contactActive", is_active)
+            row.input.style().unpolish(row.input)
+            row.input.style().polish(row.input)
+        active_row.input.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _append_digit(self, digit: str) -> None:
+        if self._active_row is not None:
+            self._active_row.input.append_digit(digit)
+
+    def _backspace_active_input(self) -> None:
+        if self._active_row is not None:
+            self._active_row.input.remove_last_digit()
+
+    def _clear_active_input(self) -> None:
+        if self._active_row is not None:
+            self._active_row.input.clear()
 
     def _refresh_controls(self) -> None:
         self.add_button.setEnabled(len(self.rows) < self.MAX_CONTACTS)
@@ -147,11 +269,15 @@ class ContactDialog(QDialog):
             self._show_error("개인정보 수집 및 이용 동의가 필요합니다.")
             return
         try:
-            entered = [row.input.text().strip() for row in self.rows]
-            if not any(entered):
+            entered = [row.input.digits() for row in self.rows]
+            entered = [number for number in entered if number]
+            if not entered:
                 raise ValueError("전화번호를 하나 이상 입력해 주세요.")
-            if any(not value for value in entered):
-                raise ValueError("비어 있는 연락처 입력칸을 삭제하거나 입력해 주세요.")
+            if any(
+                len(number) != 11 or not number.startswith("010")
+                for number in entered
+            ):
+                raise ValueError("010으로 시작하는 11자리 휴대폰 번호를 입력해 주세요.")
             self.phone_numbers = list(
                 dict.fromkeys(normalize_phone(value) for value in entered)
             )
