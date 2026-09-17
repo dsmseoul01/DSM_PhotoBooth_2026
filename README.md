@@ -2,7 +2,7 @@
 
 Windows 11 행사장에서 오프라인으로 실행하는 DSM 셀프 포토부스입니다. 현재 버전은 실제 장치 없이 **레이아웃 선택 → mock 촬영 → 사진 4장과 순서 선택 → 실제 사진이 들어간 프레임 디자인 비교 → 1200×1800 합성 → mock 인쇄 또는 사진 전달 신청** 흐름을 제공합니다. 관리자 모드에서 첫 촬영/이후 촬영 시간·촬영 장수·최대 인쇄 매수를 현장에 맞게 조정할 수 있습니다.
 
-> 실제 Canon EOS 80D(digiCamControl)와 SELPHY CP-1500 인쇄는 아직 연결하지 않았습니다. 현재는 `camera_mode`와 `printer_mode`를 모두 `mock`으로 사용합니다. 하드웨어가 준비된 다음 단계에서 기존 추상 인터페이스를 구현하는 실제 어댑터를 추가합니다.
+> Canon EOS 80D 촬영은 아직 mock 모드입니다. SELPHY CP1500은 Windows 드라이버를 통한 real 인쇄 adapter가 추가되었으며, 실제 장치 출력은 행사 전 반드시 별도로 검증해야 합니다.
 
 ## 설치와 실행
 
@@ -83,7 +83,11 @@ sessions/20260916_180501_a1b2c3/
 - `admin_pin`: 관리자 화면 진입 PIN입니다. 초기값은 `1234`이며 행사 전 변경을 권장합니다.
 - `operator_settings_path`: 관리자 화면에서 저장한 운영값 파일입니다. 기본값은 `config/operator_settings.json`입니다.
 - `contact_database_path`: 사진 전달 신청을 저장하는 SQLite 파일입니다. 기본값은 `data/contact_requests.sqlite3`입니다.
-- `camera_mode`, `printer_mode`: 현재 버전에서는 모두 `mock`을 사용합니다.
+- `camera_mode`: 현재 버전에서는 `mock`만 사용합니다.
+- `printer_mode`: `mock` 또는 Windows 실제 인쇄용 `real`
+- `printer_name`: real 모드에서 사용할 Windows 프린터 이름(기본 `Canon SELPHY CP1500`)
+
+SELPHY 실제 인쇄를 시험할 때는 Windows에 CP1500 드라이버를 설치하고 USB로 연결한 뒤 `printer_mode`를 `real`로 변경합니다. 먼저 Windows 프린터 설정에서 4x6/Postcard 테스트 페이지를 출력한 후, 앱에서 1장만 인쇄해 방향·여백·색상을 확인하세요.
 - `mock_capture_delay_ms`, `mock_print_delay_ms`: 개발 장치의 처리 지연입니다.
 - `output_width`, `output_height`, `output_dpi`: 결과 이미지 규격입니다.
 - `session_directory`, `logs_directory`: 프로젝트 기준 또는 절대 경로를 사용할 수 있습니다.

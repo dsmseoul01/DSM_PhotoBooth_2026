@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from printer.base import PrinterController
+from printer.base import PrinterController, PrinterError
 
 
 class PrintWorker(QObject):
@@ -29,6 +29,9 @@ class PrintWorker(QObject):
                 raise RuntimeError("프린터를 사용할 수 없습니다.")
             self.printer.print_image(self.image_path, self.copies)
             self.completed.emit()
+        except PrinterError as exc:
+            self._logger.exception("인쇄 실패: %s", self.image_path)
+            self.failed.emit(str(exc))
         except Exception:
             self._logger.exception("인쇄 실패: %s", self.image_path)
             self.failed.emit(

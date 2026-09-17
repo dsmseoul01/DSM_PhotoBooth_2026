@@ -27,6 +27,7 @@ from core.session import PhotoSession, SessionManager
 from photo.composer import PhotoComposer
 from printer.base import PrinterController
 from printer.mock_controller import MockPrinterController
+from printer.windows_controller import WindowsPrinterController
 from ui.admin_page import AdminPage
 from ui.contact_dialog import ContactDialog
 from ui.dialogs import ask_user_confirmation, show_user_warning
@@ -158,11 +159,8 @@ class MainWindow(QMainWindow):
         )
 
     def _make_printer(self) -> PrinterController:
-        if self.config.printer_mode != "mock":
-            raise RuntimeError(
-                "이번 5차 버전은 printer_mode=mock만 지원합니다. "
-                "실제 Windows 프린터 어댑터는 다음 단계에서 추가합니다."
-            )
+        if self.config.printer_mode == "real":
+            return WindowsPrinterController(self.config.printer_name)
         return MockPrinterController(self.config.mock_print_delay_ms)
 
     def _connect_camera(self) -> None:
@@ -181,9 +179,10 @@ class MainWindow(QMainWindow):
             self.waiting_page.set_printer_status(
                 self._printer.is_available(), self.config.printer_mode == "mock"
             )
-        except Exception:
+        except Exception as exc:
             self._logger.exception("프린터 연결 실패")
             self.waiting_page.set_printer_status(False)
+            self.waiting_page.show_error(str(exc))
 
     @Slot()
     def show_waiting(self) -> None:

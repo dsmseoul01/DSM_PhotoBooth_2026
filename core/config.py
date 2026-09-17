@@ -27,6 +27,7 @@ class AppConfig:
     frame_path: Path
     camera_mode: str
     printer_mode: str
+    printer_name: str
     mock_capture_delay_ms: int
     mock_print_delay_ms: int
     mock_source_directory: Path
@@ -202,6 +203,7 @@ def load_config(
         frame_path=_resolve(root, data.get("frame_path", "assets/frame.png")),
         camera_mode=camera_mode,
         printer_mode=printer_mode,
+        printer_name=str(data.get("printer_name", "Canon SELPHY CP1500")).strip(),
         mock_capture_delay_ms=max(0, int(data.get("mock_capture_delay_ms", 150))),
         mock_print_delay_ms=max(0, int(data.get("mock_print_delay_ms", 700))),
         mock_source_directory=_resolve(root, data.get("mock_source_directory", "test_images")),

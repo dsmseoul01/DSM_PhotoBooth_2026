@@ -20,6 +20,7 @@ def test_default_project_config_loads() -> None:
     assert config.mock_camera is True
     assert config.camera_mode == "mock"
     assert config.printer_mode == "mock"
+    assert config.printer_name == "Canon SELPHY CP1500"
     assert config.default_layout_id == "grid_2x2"
     assert set(config.layouts) == {"grid_2x2", "vertical_strip"}
     assert config.layout_for("grid_2x2")["photo_slots"] == [

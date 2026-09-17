@@ -14,6 +14,7 @@
   "frame_path": "assets/frame.png",
   "camera_mode": "mock",
   "printer_mode": "mock",
+  "printer_name": "Canon SELPHY CP1500",
   "mock_capture_delay_ms": 150,
   "mock_print_delay_ms": 700,
   "mock_source_directory": "test_images",
