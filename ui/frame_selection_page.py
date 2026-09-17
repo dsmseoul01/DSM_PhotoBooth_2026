@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QRectF, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -12,63 +14,37 @@ from PySide6.QtWidgets import (
 )
 
 
+LAYOUT_PREVIEW_DIRECTORY = (
+    Path(__file__).resolve().parents[1] / "assets" / "layout_previews"
+)
+LAYOUT_PREVIEW_FILES = {
+    "grid_2x2": LAYOUT_PREVIEW_DIRECTORY / "grid_2x2.png",
+    "vertical_strip": LAYOUT_PREVIEW_DIRECTORY / "vertical_strip.png",
+}
+
+
 class LayoutThumbnail(QWidget):
     def __init__(self, layout_id: str) -> None:
         super().__init__()
         self.layout_id = layout_id
+        self.preview_path = LAYOUT_PREVIEW_FILES[layout_id]
+        self.pixmap = QPixmap(str(self.preview_path))
         self.setMinimumSize(150, 210)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        if self.pixmap.isNull():
+            return
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        sheet = QRectF(24, 8, self.width() - 48, self.height() - 16)
-        if self.layout_id == "vertical_strip":
-            slim_width = sheet.width() * 0.46
-            sheet = QRectF(
-                sheet.center().x() - slim_width / 2,
-                sheet.top(),
-                slim_width,
-                sheet.height(),
-            )
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#ededed"))
-        painter.drawRoundedRect(sheet, 7, 7)
-
-        inner = sheet.adjusted(10, 12, -10, -26)
-        painter.setBrush(QColor("#8b8b8b"))
-        if self.layout_id == "grid_2x2":
-            gap = 6
-            cell_width = (inner.width() - gap) / 2
-            cell_height = (inner.height() - gap) / 2
-            for row in range(2):
-                for column in range(2):
-                    painter.drawRoundedRect(
-                        QRectF(
-                            inner.left() + column * (cell_width + gap),
-                            inner.top() + row * (cell_height + gap),
-                            cell_width,
-                            cell_height,
-                        ),
-                        3,
-                        3,
-                    )
-        else:
-            strip_width = inner.width()
-            strip_left = inner.left()
-            gap = 5
-            cell_height = (inner.height() - gap * 3) / 4
-            for row in range(4):
-                painter.drawRoundedRect(
-                    QRectF(
-                        strip_left,
-                        inner.top() + row * (cell_height + gap),
-                        strip_width,
-                        cell_height,
-                    ),
-                    3,
-                    3,
-                )
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        scaled = self.pixmap.scaled(
+            self.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        x = (self.width() - scaled.width()) // 2
+        y = (self.height() - scaled.height()) // 2
+        painter.drawPixmap(x, y, scaled)
 
 
 class LayoutCard(QFrame):
@@ -86,14 +62,14 @@ class LayoutCard(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 22)
         layout.setSpacing(10)
-        thumbnail = LayoutThumbnail(layout_id)
-        title_label = QLabel(title)
-        title_label.setObjectName("cardTitle")
-        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        for child in (title_label,):
+        self.thumbnail = LayoutThumbnail(layout_id)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("cardTitle")
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        for child in (self.title_label,):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        layout.addWidget(thumbnail, 1)
-        layout.addWidget(title_label)
+        layout.addWidget(self.thumbnail, 1)
+        layout.addWidget(self.title_label)
 
     def set_selected(self, selected: bool) -> None:
         self.setProperty("cardSelected", selected)
@@ -132,8 +108,8 @@ class FrameSelectionPage(QWidget):
         cards = QHBoxLayout()
         cards.setSpacing(30)
         self.cards = {
-            "grid_2x2": LayoutCard("grid_2x2", "2×2 4컷"),
-            "vertical_strip": LayoutCard("vertical_strip", "세로 4컷"),
+            "grid_2x2": LayoutCard("grid_2x2", "4-CUT"),
+            "vertical_strip": LayoutCard("vertical_strip", "4-CUT"),
         }
         for card in self.cards.values():
             card.clicked.connect(self.select_layout)
@@ -143,7 +119,7 @@ class FrameSelectionPage(QWidget):
         back_button = QPushButton("뒤로")
         back_button.setObjectName("secondary")
         back_button.clicked.connect(self.back_requested)
-        self.capture_button = QPushButton("다음")
+        self.capture_button = QPushButton("촬영 시작")
         self.capture_button.clicked.connect(self._request_capture)
         buttons.addWidget(back_button, 1)
         buttons.addWidget(self.capture_button, 2)

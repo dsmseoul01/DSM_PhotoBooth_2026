@@ -204,8 +204,10 @@ class ResultPage(QWidget):
     def _set_print_button_mode(self, reprint: bool) -> None:
         self.print_button.setText("재인쇄" if reprint else "인쇄하기")
         self.print_button.setObjectName("secondary" if reprint else "")
-        self.print_button.style().unpolish(self.print_button)
-        self.print_button.style().polish(self.print_button)
+        self.retake_button.setObjectName("" if reprint else "secondary")
+        for button in (self.retake_button, self.print_button):
+            button.style().unpolish(button)
+            button.style().polish(button)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt method name)
         super().resizeEvent(event)

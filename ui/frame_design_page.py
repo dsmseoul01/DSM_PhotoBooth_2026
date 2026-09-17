@@ -107,9 +107,6 @@ class FrameDesignPage(QWidget):
         title = QLabel("프레임 디자인을 선택해 주세요")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.subtitle = QLabel()
-        self.subtitle.setObjectName("subtitle")
-        self.subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.card_host = QWidget()
         self.card_layout = QHBoxLayout(self.card_host)
@@ -142,7 +139,6 @@ class FrameDesignPage(QWidget):
         buttons.addWidget(self.capture_button, 2)
 
         layout.addWidget(title)
-        layout.addWidget(self.subtitle)
         layout.addWidget(self.card_scroll, 1)
         layout.addLayout(buttons)
 
@@ -158,7 +154,6 @@ class FrameDesignPage(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self.cards = {}
-        self.subtitle.setText(f"{layout_name} · 방금 고른 사진으로 비교해 보세요")
         for frame in frames:
             frame_id = str(frame["id"])
             card = FrameDesignCard(
@@ -179,7 +174,6 @@ class FrameDesignPage(QWidget):
                 item.widget().deleteLater()
         self.cards = {}
         self.selected_frame_id = ""
-        self.subtitle.clear()
         self.capture_button.setEnabled(False)
 
     def select_frame(self, frame_id: str) -> None:

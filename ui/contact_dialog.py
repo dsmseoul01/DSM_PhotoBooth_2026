@@ -123,6 +123,8 @@ class ContactRow(QWidget):
 
 class ContactDialog(QDialog):
     MAX_CONTACTS = 4
+    KEYPAD_BUTTON_SIZE = (104, 68)
+    KEYPAD_SPACING = 10
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -153,9 +155,11 @@ class ContactDialog(QDialog):
         self.error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.error_label.hide()
 
-        keypad = QGridLayout()
-        keypad.setHorizontalSpacing(10)
-        keypad.setVerticalSpacing(10)
+        self.keypad_host = QWidget()
+        keypad = QGridLayout(self.keypad_host)
+        keypad.setContentsMargins(0, 0, 0, 0)
+        keypad.setHorizontalSpacing(self.KEYPAD_SPACING)
+        keypad.setVerticalSpacing(self.KEYPAD_SPACING)
         keypad_items = (
             ("1", 0, 0, "digit"),
             ("2", 0, 1, "digit"),
@@ -175,6 +179,7 @@ class ContactDialog(QDialog):
             button.setObjectName(
                 "keypadButton" if action == "digit" else "keypadActionButton"
             )
+            button.setFixedSize(*self.KEYPAD_BUTTON_SIZE)
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             if action == "digit":
                 button.clicked.connect(
@@ -186,6 +191,9 @@ class ContactDialog(QDialog):
                 button.clicked.connect(self._backspace_active_input)
             keypad.addWidget(button, row_index, column_index)
             self.keypad_buttons[label] = button
+        keypad_width = self.KEYPAD_BUTTON_SIZE[0] * 3 + self.KEYPAD_SPACING * 2
+        keypad_height = self.KEYPAD_BUTTON_SIZE[1] * 4 + self.KEYPAD_SPACING * 3
+        self.keypad_host.setFixedSize(keypad_width, keypad_height)
 
         input_panel = QVBoxLayout()
         input_panel.setSpacing(12)
@@ -197,8 +205,12 @@ class ContactDialog(QDialog):
 
         content = QHBoxLayout()
         content.setSpacing(24)
-        content.addLayout(input_panel, 5)
-        content.addLayout(keypad, 4)
+        content.addLayout(input_panel, 1)
+        content.addWidget(
+            self.keypad_host,
+            0,
+            Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
+        )
 
         buttons = QHBoxLayout()
         cancel = QPushButton("취소")
@@ -266,7 +278,7 @@ class ContactDialog(QDialog):
 
     def _register(self) -> None:
         if not self.consent.isChecked():
-            self._show_error("개인정보 수집 및 이용 동의가 필요합니다.")
+            self._show_error("⚠️ 개인정보 수집 및 이용 동의가 필요합니다.")
             return
         try:
             entered = [row.input.digits() for row in self.rows]

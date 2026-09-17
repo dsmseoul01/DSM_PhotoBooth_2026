@@ -90,6 +90,31 @@ def test_keypad_edits_only_active_contact_and_new_row_becomes_active() -> None:
     app.processEvents()
 
 
+def test_keypad_size_stays_fixed_when_contact_rows_are_added() -> None:
+    app = QApplication.instance() or QApplication([])
+    dialog = ContactDialog()
+    dialog.show()
+    app.processEvents()
+    initial_host_size = dialog.keypad_host.size()
+    initial_button_sizes = {
+        label: button.size() for label, button in dialog.keypad_buttons.items()
+    }
+
+    while len(dialog.rows) < dialog.MAX_CONTACTS:
+        dialog.add_contact_row()
+    app.processEvents()
+
+    assert dialog.keypad_host.size() == initial_host_size
+    assert {
+        label: button.size() for label, button in dialog.keypad_buttons.items()
+    } == initial_button_sizes
+    assert all(
+        (button.width(), button.height()) == dialog.KEYPAD_BUTTON_SIZE
+        for button in dialog.keypad_buttons.values()
+    )
+    dialog.close()
+
+
 def test_physical_keyboard_uses_same_format_and_invalid_length_is_blocked() -> None:
     app = QApplication.instance() or QApplication([])
     dialog = ContactDialog()

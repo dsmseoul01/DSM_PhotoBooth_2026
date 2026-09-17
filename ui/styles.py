@@ -11,6 +11,19 @@ QLabel#title {
     letter-spacing: 3px;
 }
 QLabel#subtitle { font-size: 22px; color: #a3a3a3; }
+QLabel#waitingTitle {
+    font-size: 72px;
+    font-weight: 900;
+    letter-spacing: 5px;
+    color: #f7f7f7;
+}
+QLabel#waitingSubtitle { font-size: 23px; color: #ababab; }
+QLabel#waitingPrompt {
+    font-size: 27px;
+    font-weight: 700;
+    color: #e2e2e2;
+}
+QLabel#waitingPrompt[startEnabled="false"] { color: #777777; }
 QLabel#sideCountdown { font-size: 128px; font-weight: 900; color: #f5c542; }
 QLabel#progressCaption { font-size: 18px; color: #a3a3a3; }
 QLabel#sideProgress { font-size: 42px; font-weight: 900; color: #f5f5f5; }
@@ -75,8 +88,8 @@ QPushButton#quietButton {
     font-size: 15px;
     font-weight: 600;
 }
-QLabel#statusOk { color: #c9c9c9; font-size: 18px; }
-QLabel#statusBad { color: #8d8d8d; font-size: 18px; }
+QLabel#statusOk { color: #777777; font-size: 14px; }
+QLabel#statusBad { color: #686868; font-size: 14px; }
 QLabel#error {
     background: #242424;
     color: #f0f0f1;

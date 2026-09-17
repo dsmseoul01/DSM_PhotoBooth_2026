@@ -11,8 +11,10 @@ from PIL import Image
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QPixmap  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 from core.config import load_config  # noqa: E402
 from core.operator_settings import OperatorSettings, OperatorSettingsStore  # noqa: E402
@@ -21,6 +23,7 @@ from ui.frame_design_page import FrameDesignPage  # noqa: E402
 from ui.photo_selection_page import PhotoSelectionPage  # noqa: E402
 from ui.result_page import ResultPage  # noqa: E402
 from ui.shooting_page import ShootingPage  # noqa: E402
+from ui.waiting_page import WaitingPage  # noqa: E402
 
 
 def wait_until(
@@ -79,6 +82,9 @@ def select_photos_and_finish(
 ) -> None:
     wait_until(app, lambda: window.stack.currentWidget() is window.photo_selection_page)
     page = window.photo_selection_page
+    photo_texts = [label.text() for label in page.findChildren(QLabel)]
+    assert "선택한 순서대로 1 → 2 → 3 → 4 위치에 배치됩니다" not in photo_texts
+    assert "사진 배치 미리보기" not in photo_texts
     for index in order:
         page.select_index(index)
     assert page.model is not None
@@ -87,6 +93,10 @@ def select_photos_and_finish(
     assert page.confirm_button.isEnabled()
     page.confirm_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.frame_design_page)
+    frame_texts = [
+        label.text() for label in window.frame_design_page.findChildren(QLabel)
+    ]
+    assert not any("방금 고른 사진으로 비교해 보세요" in text for text in frame_texts)
     assert len(window.frame_design_page.cards) == 4
     assert window._selected_photo_paths == [page.model.photos[index] for index in order]
     assert all(
@@ -108,11 +118,17 @@ def test_full_gui_capture_and_mock_print_flow(
     window = MainWindow(fast_config(tmp_path))
 
     assert window.stack.currentWidget() is window.waiting_page
-    window.waiting_page.start_button.click()
+    assert window.waiting_page.request_start()
     app.processEvents()
     assert window.stack.currentWidget() is window.frame_selection_page
     assert window.frame_selection_page.selected_layout_id is None
     assert not window.frame_selection_page.capture_button.isEnabled()
+    assert window.frame_selection_page.cards["grid_2x2"].thumbnail.pixmap.size() == (
+        QSize(1200, 1800)
+    )
+    assert window.frame_selection_page.cards[
+        "vertical_strip"
+    ].thumbnail.pixmap.size() == QSize(600, 1800)
 
     window.frame_selection_page.select_layout(layout_id)
     assert window.frame_selection_page.cards[layout_id].property("cardSelected")
@@ -151,6 +167,7 @@ def test_full_gui_capture_and_mock_print_flow(
     )
     assert window.result_page.print_button.text() == "재인쇄"
     assert window.result_page.print_button.objectName() == "secondary"
+    assert window.result_page.retake_button.objectName() == ""
     assert window.result_page.total_printed_copies == 3
     assert not window.result_page.print_button.isEnabled()
     window.start_print()
@@ -170,6 +187,30 @@ def test_shooting_page_labels_capture_progress() -> None:
     assert page.progress_caption.text() == "촬영 횟수"
     assert page.progress.text() == "2 / 4"
     assert page.countdown.text() == "5"
+
+
+def test_waiting_page_uses_full_screen_start_without_primary_button() -> None:
+    app = QApplication.instance() or QApplication([])
+    page = WaitingPage()
+    starts: list[bool] = []
+    page.start_requested.connect(lambda: starts.append(True))
+    page.resize(1000, 700)
+    page.show()
+
+    QTest.mouseClick(page, Qt.MouseButton.LeftButton)
+    assert starts == []
+    page.set_camera_status(True, mock=True)
+    QTest.mouseClick(page, Qt.MouseButton.LeftButton)
+    assert starts == [True]
+    assert page.title.alignment() == Qt.AlignmentFlag.AlignCenter
+    assert page.subtitle.alignment() == Qt.AlignmentFlag.AlignCenter
+    assert page.start_prompt.alignment() == Qt.AlignmentFlag.AlignCenter
+    assert page.start_prompt.text() == "화면을 터치해 시작하세요"
+    assert page._prompt_pulse.duration() == 1800
+    assert page._prompt_pulse.loopCount() == -1
+    assert page.findChildren(QPushButton) == [page.admin_button]
+    page.hide()
+    app.processEvents()
 
 
 def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None:
@@ -193,7 +234,9 @@ def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None
     assert window.result_page.receive_button.text() == "연락처로 받기"
     assert window.result_page.receive_button.objectName() == "compactSecondary"
     assert window.result_page.retake_button.text() == "처음으로"
+    assert window.result_page.retake_button.objectName() == "secondary"
     assert window.result_page.print_button.text() == "인쇄하기"
+    assert window.result_page.print_button.objectName() == ""
     close_test_window(window)
 
 
@@ -297,6 +340,7 @@ def test_reprint_requires_confirmation_and_respects_session_maximum(
     assert not window.result_page.plus_button.isEnabled()
     assert window.result_page.print_button.text() == "재인쇄"
     assert window.result_page.print_button.objectName() == "secondary"
+    assert window.result_page.retake_button.objectName() == ""
     assert window.result_page.reprint_confirmation_text(2) == (
         "동일한 사진을 2장 더 인쇄합니다.\n"
         "이번 세션 누적 4 / 4장"
@@ -332,6 +376,8 @@ def test_print_failure_does_not_increase_session_total(tmp_path: Path) -> None:
     assert window.result_page.total_printed_copies == 0
     assert window.result_page.remaining_print_copies == 4
     assert window.result_page.print_button.text() == "인쇄하기"
+    assert window.result_page.print_button.objectName() == ""
+    assert window.result_page.retake_button.objectName() == "secondary"
     assert window.result_page.print_button.isEnabled()
     assert window._printer.print_count == 0
     close_test_window(window)
@@ -355,6 +401,8 @@ def test_failed_reprint_preserves_previous_success_total(
     assert window.result_page.total_printed_copies == 1
     assert window.result_page.remaining_print_copies == 3
     assert window.result_page.print_button.text() == "재인쇄"
+    assert window.result_page.print_button.objectName() == "secondary"
+    assert window.result_page.retake_button.objectName() == ""
     assert window.result_page.print_button.isEnabled()
     assert window._printer.print_count == 1
     close_test_window(window)
@@ -461,6 +509,8 @@ def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
     assert window.frame_design_page.selected_frame_id == ""
     assert window.result_page.total_printed_copies == 0
     assert window.result_page.print_button.text() == "인쇄하기"
+    assert window.result_page.print_button.objectName() == ""
+    assert window.result_page.retake_button.objectName() == "secondary"
     window.show_frame_selection()
     window.start_capture("vertical_strip")
     select_photos_and_finish(app, window)
