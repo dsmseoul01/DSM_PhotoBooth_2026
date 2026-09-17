@@ -29,6 +29,7 @@ from printer.base import PrinterController
 from printer.mock_controller import MockPrinterController
 from ui.admin_page import AdminPage
 from ui.contact_dialog import ContactDialog
+from ui.dialogs import ask_user_confirmation, show_user_warning
 from ui.frame_design_page import FrameDesignPage
 from ui.frame_selection_page import FrameSelectionPage
 from ui.photo_selection_page import PhotoSelectionPage
@@ -667,14 +668,14 @@ class MainWindow(QMainWindow):
     def _request_capture_home(self) -> None:
         if self._thread is None:
             return
-        answer = QMessageBox.question(
+        confirmed = ask_user_confirmation(
             self,
-            "촬영 중단",
-            "촬영을 중단하고 처음으로 돌아갈까요?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+            window_title="촬영 중단",
+            heading="촬영을 중단하고 처음으로 돌아갈까요?",
+            body="",
+            accept_text="처음으로",
         )
-        if answer == QMessageBox.StandardButton.Yes:
+        if confirmed:
             self.cancel_capture_and_return_home()
 
     def cancel_capture_and_return_home(self) -> bool:
@@ -772,32 +773,22 @@ class MainWindow(QMainWindow):
         thread.start()
 
     def _confirm_print(self, copies: int) -> bool:
-        dialog = QMessageBox(self)
-        dialog.setIcon(QMessageBox.Icon.Question)
-        dialog.setWindowTitle("인쇄")
-        dialog.setText("인쇄할까요?")
-        dialog.setInformativeText(self.result_page.print_confirmation_text(copies))
-        cancel_button = dialog.addButton("취소", QMessageBox.ButtonRole.RejectRole)
-        print_button = dialog.addButton("인쇄", QMessageBox.ButtonRole.AcceptRole)
-        dialog.setDefaultButton(cancel_button)
-        dialog.exec()
-        return dialog.clickedButton() is print_button
+        return ask_user_confirmation(
+            self,
+            window_title="인쇄",
+            heading="인쇄할까요?",
+            body=self.result_page.print_confirmation_text(copies),
+            accept_text="인쇄",
+        )
 
     def _confirm_reprint(self, copies: int) -> bool:
-        dialog = QMessageBox(self)
-        dialog.setIcon(QMessageBox.Icon.Question)
-        dialog.setWindowTitle("재인쇄")
-        dialog.setText("재인쇄할까요?")
-        dialog.setInformativeText(
-            self.result_page.reprint_confirmation_text(copies)
+        return ask_user_confirmation(
+            self,
+            window_title="재인쇄",
+            heading="재인쇄할까요?",
+            body=self.result_page.reprint_confirmation_text(copies),
+            accept_text="재인쇄",
         )
-        cancel_button = dialog.addButton("취소", QMessageBox.ButtonRole.RejectRole)
-        reprint_button = dialog.addButton(
-            "재인쇄", QMessageBox.ButtonRole.AcceptRole
-        )
-        dialog.setDefaultButton(cancel_button)
-        dialog.exec()
-        return dialog.clickedButton() is reprint_button
 
     @Slot()
     def _on_print_completed(self) -> None:
@@ -829,25 +820,22 @@ class MainWindow(QMainWindow):
         super().keyPressEvent(event)
 
     def _confirm_close(self) -> bool:
-        dialog = QMessageBox(self)
-        dialog.setIcon(QMessageBox.Icon.Question)
-        dialog.setWindowTitle("프로그램 종료")
-        dialog.setText("프로그램을 종료할까요?")
-        dialog.setInformativeText(
-            "촬영 또는 인쇄 작업 중이라면 완료 후 종료해 주세요."
+        return ask_user_confirmation(
+            self,
+            window_title="프로그램 종료",
+            heading="프로그램을 종료할까요?",
+            body="촬영 또는 인쇄 작업 중이라면 완료 후 종료해 주세요.",
+            accept_text="종료",
         )
-        cancel_button = dialog.addButton("취소", QMessageBox.ButtonRole.RejectRole)
-        exit_button = dialog.addButton("종료", QMessageBox.ButtonRole.AcceptRole)
-        dialog.setDefaultButton(cancel_button)
-        dialog.exec()
-        return dialog.clickedButton() is exit_button
 
     def _show_busy_close_warning(self) -> None:
-        QMessageBox.warning(
+        show_user_warning(
             self,
-            "작업 진행 중",
-            "현재 촬영·합성·인쇄 작업이 진행 중입니다.\n"
-            "작업이 완료된 후 다시 종료해 주세요.",
+            window_title="작업 진행 중",
+            message=(
+                "현재 촬영·합성·인쇄 작업이 진행 중입니다.\n"
+                "작업이 완료된 후 다시 종료해 주세요."
+            ),
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802

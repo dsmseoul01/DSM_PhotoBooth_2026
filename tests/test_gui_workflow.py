@@ -14,10 +14,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+)
 
 from core.config import load_config  # noqa: E402
 from core.operator_settings import OperatorSettings, OperatorSettingsStore  # noqa: E402
+from ui.dialogs import (  # noqa: E402
+    USER_DIALOG_MINIMUM_WIDTH,
+    configure_user_message_box,
+)
 from ui.main_window import MainWindow  # noqa: E402
 from ui.frame_design_page import FrameDesignPage  # noqa: E402
 from ui.photo_selection_page import PhotoSelectionPage  # noqa: E402
@@ -211,6 +220,27 @@ def test_waiting_page_uses_full_screen_start_without_primary_button() -> None:
     assert page._prompt_pulse.loopCount() == -1
     assert page.findChildren(QPushButton) == [page.admin_button]
     page.hide()
+    app.processEvents()
+
+
+def test_user_message_box_uses_shared_touch_friendly_style() -> None:
+    app = QApplication.instance() or QApplication([])
+    dialog = QMessageBox()
+    dialog.setText("인쇄할까요?")
+    dialog.setInformativeText("선택한 수량 2장을 인쇄합니다.")
+    dialog.addButton("취소", QMessageBox.ButtonRole.RejectRole)
+    dialog.addButton("인쇄", QMessageBox.ButtonRole.AcceptRole)
+
+    configure_user_message_box(dialog)
+
+    assert dialog.objectName() == "userMessageBox"
+    assert dialog.minimumWidth() == USER_DIALOG_MINIMUM_WIDTH
+    assert dialog.findChild(QLabel, "userDialogTitle") is not None
+    assert dialog.findChild(QLabel, "userDialogBody") is not None
+    assert all(button.minimumHeight() >= 58 for button in dialog.buttons())
+    assert all(button.minimumWidth() >= 136 for button in dialog.buttons())
+    assert dialog.layout() is not None
+    assert dialog.layout().contentsMargins().left() == 30
     app.processEvents()
 
 

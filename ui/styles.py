@@ -78,6 +78,27 @@ QPushButton#adminButton {
     font-size: 13px;
     font-weight: 500;
 }
+QMessageBox#userMessageBox {
+    background: #222222;
+}
+QLabel#userDialogTitle {
+    color: #ffffff;
+    font-size: 25px;
+    font-weight: 800;
+    padding: 4px 0 8px 0;
+}
+QLabel#userDialogBody {
+    color: #d0d0d0;
+    font-size: 20px;
+    padding: 2px 0 8px 0;
+}
+QPushButton#userDialogButton {
+    min-width: 136px;
+    min-height: 58px;
+    padding: 4px 24px;
+    border-radius: 12px;
+    font-size: 20px;
+}
 QPushButton#quietButton {
     min-height: 46px;
     padding: 2px 12px;
