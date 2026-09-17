@@ -35,6 +35,12 @@ def wait_until(
     app.processEvents()
 
 
+def close_test_window(window: MainWindow) -> None:
+    window._confirm_close = lambda: True
+    window._show_busy_close_warning = lambda: None
+    assert window.close()
+
+
 def fast_config(tmp_path: Path):
     root = Path(__file__).resolve().parents[1]
     base_config = load_config(
@@ -151,7 +157,7 @@ def test_full_gui_capture_and_mock_print_flow(
     app.processEvents()
     assert window._print_thread is None
     assert window._printer.print_count == 3
-    window.close()
+    close_test_window(window)
 
 
 def test_shooting_page_labels_capture_progress() -> None:
@@ -188,7 +194,7 @@ def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None
     assert window.result_page.receive_button.objectName() == "compactSecondary"
     assert window.result_page.retake_button.text() == "처음으로"
     assert window.result_page.print_button.text() == "인쇄하기"
-    window.close()
+    close_test_window(window)
 
 
 def test_photo_cards_keep_geometry_and_show_order_badges(tmp_path: Path) -> None:
@@ -312,7 +318,7 @@ def test_reprint_requires_confirmation_and_respects_session_maximum(
     assert window._printer.print_jobs == 2
     assert not window.result_page.print_button.isEnabled()
     assert not window.result_page.plus_button.isEnabled()
-    window.close()
+    close_test_window(window)
 
 
 def test_print_failure_does_not_increase_session_total(tmp_path: Path) -> None:
@@ -328,7 +334,7 @@ def test_print_failure_does_not_increase_session_total(tmp_path: Path) -> None:
     assert window.result_page.print_button.text() == "인쇄하기"
     assert window.result_page.print_button.isEnabled()
     assert window._printer.print_count == 0
-    window.close()
+    close_test_window(window)
 
 
 def test_failed_reprint_preserves_previous_success_total(
@@ -351,7 +357,7 @@ def test_failed_reprint_preserves_previous_success_total(
     assert window.result_page.print_button.text() == "재인쇄"
     assert window.result_page.print_button.isEnabled()
     assert window._printer.print_count == 1
-    window.close()
+    close_test_window(window)
 
 
 def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
@@ -376,7 +382,7 @@ def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
         OperatorSettings(8, 4, 1, 10)
     )
     assert saved == OperatorSettings(6, 7, 8, 10)
-    window.close()
+    close_test_window(window)
 
 
 def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> None:
@@ -414,7 +420,7 @@ def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> No
     wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
     assert list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(originals) == 6
-    window.close()
+    close_test_window(window)
 
 
 def test_four_captures_always_require_order_selection(tmp_path: Path) -> None:
@@ -430,7 +436,7 @@ def test_four_captures_always_require_order_selection(tmp_path: Path) -> None:
 
     assert list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(list((tmp_path / "sessions").glob("*/original_*.jpg"))) == 4
-    window.close()
+    close_test_window(window)
 
 
 def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
@@ -464,10 +470,10 @@ def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
     assert window._current_result_path != first_result
     assert window.result_page.total_printed_copies == 0
     assert all(len(list(path.parent.glob("original_*.jpg"))) == 4 for path in results)
-    window.close()
+    close_test_window(window)
 
 
-def test_close_stops_active_capture_thread(tmp_path: Path) -> None:
+def test_close_is_blocked_while_capture_thread_is_active(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     config = replace(
         fast_config(tmp_path),
@@ -479,11 +485,34 @@ def test_close_stops_active_capture_thread(tmp_path: Path) -> None:
     window.start_capture("grid_2x2")
     thread = window._thread
     assert thread is not None
+    warnings: list[bool] = []
+    window._show_busy_close_warning = lambda: warnings.append(True)
 
-    window.close()
+    assert not window.close()
     app.processEvents()
 
-    assert not thread.isRunning()
+    assert warnings == [True]
+    assert thread.isRunning()
+    assert window.cancel_capture_and_return_home()
+    wait_until(app, lambda: window._thread is None)
+    close_test_window(window)
+
+
+def test_close_cancel_keeps_window_and_exit_reuses_cleanup(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(fast_config(tmp_path))
+    decisions = iter((False, True))
+    window._confirm_close = lambda: next(decisions)
+
+    assert not window.close()
+    app.processEvents()
+    assert window._camera.is_connected()
+    assert window._printer.is_available()
+
+    assert window.close()
+    app.processEvents()
+    assert not window._camera.is_connected()
+    assert not window._printer.is_available()
 
 
 def test_capture_home_safely_cancels_and_returns_to_waiting(tmp_path: Path) -> None:
@@ -509,4 +538,4 @@ def test_capture_home_safely_cancels_and_returns_to_waiting(tmp_path: Path) -> N
     assert not window._return_home_after_capture
     assert not window._camera.is_live_view_active()
     assert window._camera.live_view_stop_count == 1
-    window.close()
+    close_test_window(window)

@@ -813,7 +813,36 @@ class MainWindow(QMainWindow):
             return
         super().keyPressEvent(event)
 
+    def _confirm_close(self) -> bool:
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle("프로그램 종료")
+        dialog.setText("프로그램을 종료할까요?")
+        dialog.setInformativeText(
+            "촬영 또는 인쇄 작업 중이라면 완료 후 종료해 주세요."
+        )
+        cancel_button = dialog.addButton("취소", QMessageBox.ButtonRole.RejectRole)
+        exit_button = dialog.addButton("종료", QMessageBox.ButtonRole.AcceptRole)
+        dialog.setDefaultButton(cancel_button)
+        dialog.exec()
+        return dialog.clickedButton() is exit_button
+
+    def _show_busy_close_warning(self) -> None:
+        QMessageBox.warning(
+            self,
+            "작업 진행 중",
+            "현재 촬영·합성·인쇄 작업이 진행 중입니다.\n"
+            "작업이 완료된 후 다시 종료해 주세요.",
+        )
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self._is_busy():
+            self._show_busy_close_warning()
+            event.ignore()
+            return
+        if not self._confirm_close():
+            event.ignore()
+            return
         if self._worker is not None:
             self._worker.cancel()
         if self._thread is not None:
