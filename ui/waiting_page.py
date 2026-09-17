@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui.fonts import load_allura_font
+
 
 class WaitingPage(QWidget):
     start_requested = Signal()
@@ -31,9 +33,10 @@ class WaitingPage(QWidget):
         self.admin_button.clicked.connect(self.admin_requested)
         admin_row.addWidget(self.admin_button)
 
-        self.title = QLabel("DSM PHOTO BOOTH")
+        self.title = QLabel("DSM Photo Booth")
         self.title.setObjectName("waitingTitle")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title.setProperty("alluraFont", bool(load_allura_font()))
         self.subtitle = QLabel("2026 친구초청예배")
         self.subtitle.setObjectName("waitingSubtitle")
         self.subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)

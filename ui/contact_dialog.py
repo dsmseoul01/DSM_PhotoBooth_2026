@@ -144,8 +144,9 @@ class ContactDialog(QDialog):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.rows_host = QVBoxLayout()
         self.rows_host.setSpacing(10)
-        self.add_button = QPushButton("+ 연락처 추가")
+        self.add_button = QPushButton("+ 다른 연락처 추가")
         self.add_button.setObjectName("secondary")
+        self.add_button.setProperty("contactAddButton", True)
         self.add_button.clicked.connect(self.add_contact_row)
         self.consent = ConsentCheckBox(
             "사진 전달을 위한 개인정보 수집 및 이용에 동의합니다."
@@ -272,7 +273,7 @@ class ContactDialog(QDialog):
             self._active_row.input.clear()
 
     def _refresh_controls(self) -> None:
-        self.add_button.setEnabled(len(self.rows) < self.MAX_CONTACTS)
+        self.add_button.setVisible(len(self.rows) < self.MAX_CONTACTS)
         for row in self.rows:
             row.delete_button.setEnabled(len(self.rows) > 1)
 

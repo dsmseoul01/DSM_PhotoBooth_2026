@@ -99,11 +99,13 @@ def test_keypad_size_stays_fixed_when_contact_rows_are_added() -> None:
     initial_button_sizes = {
         label: button.size() for label, button in dialog.keypad_buttons.items()
     }
+    assert dialog.add_button.isVisible()
 
     while len(dialog.rows) < dialog.MAX_CONTACTS:
         dialog.add_contact_row()
     app.processEvents()
 
+    assert not dialog.add_button.isVisible()
     assert dialog.keypad_host.size() == initial_host_size
     assert {
         label: button.size() for label, button in dialog.keypad_buttons.items()
@@ -112,6 +114,10 @@ def test_keypad_size_stays_fixed_when_contact_rows_are_added() -> None:
         (button.width(), button.height()) == dialog.KEYPAD_BUTTON_SIZE
         for button in dialog.keypad_buttons.values()
     )
+    dialog.remove_contact_row(dialog.rows[-1])
+    app.processEvents()
+    assert len(dialog.rows) == 3
+    assert dialog.add_button.isVisible()
     dialog.close()
 
 

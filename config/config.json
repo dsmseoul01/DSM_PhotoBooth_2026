@@ -50,7 +50,7 @@
         },
         {
           "id": "retreat",
-          "display_name": "수련회 버전",
+          "display_name": "컴앤시 고앤쇼",
           "path": "assets/frames/grid_2x2/retreat.png"
         },
         {
@@ -86,7 +86,7 @@
         },
         {
           "id": "retreat",
-          "display_name": "수련회 버전",
+          "display_name": "컴앤시 고앤쇼",
           "path": "assets/frames/vertical_strip/retreat.png"
         },
         {

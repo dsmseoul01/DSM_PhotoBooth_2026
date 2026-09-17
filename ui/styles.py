@@ -12,10 +12,16 @@ QLabel#title {
 }
 QLabel#subtitle { font-size: 22px; color: #a3a3a3; }
 QLabel#waitingTitle {
-    font-size: 72px;
+    font-size: 78px;
     font-weight: 900;
     letter-spacing: 5px;
     color: #f7f7f7;
+}
+QLabel#waitingTitle[alluraFont="true"] {
+    font-family: "Allura";
+    font-size: 90px;
+    font-weight: 400;
+    letter-spacing: 1px;
 }
 QLabel#waitingSubtitle { font-size: 23px; color: #ababab; }
 QLabel#waitingPrompt {
@@ -55,6 +61,11 @@ QPushButton:pressed { background: #d4d4d4; }
 QPushButton:disabled { background: #3a3a3a; color: #858585; }
 QPushButton#secondary { background: #303030; color: #eeeeee; }
 QPushButton#secondary:hover { background: #3a3a3a; }
+QPushButton#secondary[contactAddButton="true"] {
+    min-height: 56px;
+    max-height: 58px;
+    font-size: 22px;
+}
 QPushButton#compactSecondary {
     min-width: 210px;
     max-width: 260px;

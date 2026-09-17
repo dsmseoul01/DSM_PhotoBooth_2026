@@ -24,7 +24,7 @@ class ResultPage(QWidget):
         layout.setContentsMargins(80, 30, 80, 40)
         layout.setSpacing(18)
 
-        title = QLabel("촬영 완료!")
+        title = QLabel("사진 완성!")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview = QLabel("결과 이미지")
@@ -64,7 +64,7 @@ class ResultPage(QWidget):
 
         receive_actions = QHBoxLayout()
         receive_actions.addStretch(1)
-        self.receive_button = QPushButton("연락처로 받기")
+        self.receive_button = QPushButton("연락처로 사진 받기")
         self.receive_button.setObjectName("compactSecondary")
         self.receive_button.clicked.connect(self.receive_requested)
         receive_actions.addWidget(self.receive_button)

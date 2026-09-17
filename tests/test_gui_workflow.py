@@ -213,6 +213,8 @@ def test_waiting_page_uses_full_screen_start_without_primary_button() -> None:
     QTest.mouseClick(page, Qt.MouseButton.LeftButton)
     assert starts == [True]
     assert page.title.alignment() == Qt.AlignmentFlag.AlignCenter
+    assert page.title.text() == "DSM Photo Booth"
+    assert page.title.property("alluraFont") is True
     assert page.subtitle.alignment() == Qt.AlignmentFlag.AlignCenter
     assert page.start_prompt.alignment() == Qt.AlignmentFlag.AlignCenter
     assert page.start_prompt.text() == "화면을 터치해 시작하세요"
