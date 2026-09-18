@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -15,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.contact_repository import normalize_phone
+from ui.check_box import KioskCheckBox
 
 
 def format_phone_number(digits: str) -> str:
@@ -66,41 +65,12 @@ class PhoneLineEdit(QLineEdit):
         self.setCursorPosition(len(self.text()))
 
 
-class ConsentCheckBox(QCheckBox):
+class ConsentCheckBox(KioskCheckBox):
     """High-contrast consent control for the dark kiosk theme."""
 
     def __init__(self, text: str) -> None:
-        super().__init__(text)
+        super().__init__(text, minimum_height=54)
         self.setObjectName("contactConsent")
-        self.setMinimumHeight(54)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        box_size = 30
-        box = QRectF(2, (self.height() - box_size) / 2, box_size, box_size)
-        painter.setPen(QPen(QColor("#c8c8c8"), 2))
-        painter.setBrush(QColor("#f4f4f4") if self.isChecked() else QColor("#242424"))
-        painter.drawRoundedRect(box, 6, 6)
-        if self.isChecked():
-            painter.setPen(
-                QPen(
-                    QColor("#171717"),
-                    3,
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                    Qt.PenJoinStyle.RoundJoin,
-                )
-            )
-            painter.drawLine(9, self.height() // 2, 15, self.height() // 2 + 6)
-            painter.drawLine(15, self.height() // 2 + 6, 26, self.height() // 2 - 7)
-        painter.setPen(QColor("#e2e2e2"))
-        painter.setFont(self.font())
-        painter.drawText(
-            QRectF(50, 0, max(0, self.width() - 50), self.height()),
-            Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap,
-            self.text(),
-        )
 
 
 class ContactRow(QWidget):

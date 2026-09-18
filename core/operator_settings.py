@@ -14,6 +14,7 @@ class OperatorSettings:
     max_print_copies: int
     first_countdown_seconds: int | None = None
     hide_mouse_cursor: bool = False
+    fullscreen_mode: bool = False
 
     def __post_init__(self) -> None:
         if self.first_countdown_seconds is None:
@@ -57,6 +58,9 @@ class OperatorSettingsStore:
                 ),
                 hide_mouse_cursor=bool(
                     data.get("hide_mouse_cursor", defaults.hide_mouse_cursor)
+                ),
+                fullscreen_mode=bool(
+                    data.get("fullscreen_mode", defaults.fullscreen_mode)
                 ),
             )
         except Exception:

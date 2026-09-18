@@ -138,6 +138,9 @@ class MainWindow(QMainWindow):
         self._admin_escape_shortcut.setEnabled(False)
         self._cursor_toggle_shortcut = QShortcut(QKeySequence("Ctrl+Shift+M"), self)
         self._cursor_toggle_shortcut.activated.connect(self._toggle_mouse_cursor)
+        self._fullscreen_shortcut = QShortcut(QKeySequence("F11"), self)
+        self._fullscreen_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._fullscreen_shortcut.activated.connect(self._toggle_fullscreen)
         self._close_shortcut = QShortcut(QKeySequence("Alt+F4"), self)
         self._close_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
         self._close_shortcut.activated.connect(self.close)
@@ -290,6 +293,7 @@ class MainWindow(QMainWindow):
             self.config.capture_count,
             self.config.max_print_copies,
             self.config.hide_mouse_cursor,
+            self.config.kiosk_fullscreen,
         )
         self.admin_page.set_editing_enabled(not self._is_busy())
         self._refresh_contact_stats()
@@ -333,6 +337,7 @@ class MainWindow(QMainWindow):
             max_print_copies=self.config.max_print_copies,
             first_countdown_seconds=self.config.first_countdown_seconds,
             hide_mouse_cursor=hide_mouse_cursor,
+            fullscreen_mode=self.config.kiosk_fullscreen,
         )
         try:
             self._settings_store.save(settings)
@@ -350,6 +355,33 @@ class MainWindow(QMainWindow):
         self._apply_cursor_visibility(
             force_visible=self.stack.currentWidget() is self.admin_page
         )
+
+    def _apply_fullscreen_mode(self, enabled: bool) -> None:
+        if enabled:
+            self.showFullScreen()
+        else:
+            self.showNormal()
+
+    @Slot()
+    def _toggle_fullscreen(self) -> None:
+        fullscreen_mode = not self.isFullScreen()
+        settings = OperatorSettings(
+            countdown_seconds=self.config.countdown_seconds,
+            capture_count=self.config.capture_count,
+            max_print_copies=self.config.max_print_copies,
+            first_countdown_seconds=self.config.first_countdown_seconds,
+            hide_mouse_cursor=self.config.hide_mouse_cursor,
+            fullscreen_mode=fullscreen_mode,
+        )
+        try:
+            self._settings_store.save(settings)
+        except Exception:
+            self._logger.exception("전체화면 설정 저장 실패")
+            return
+        self.config = replace(self.config, kiosk_fullscreen=fullscreen_mode)
+        self.admin_page.fullscreen_checkbox.setChecked(fullscreen_mode)
+        self._logger.info("전체화면 설정 변경: enabled=%s", fullscreen_mode)
+        self._apply_fullscreen_mode(fullscreen_mode)
 
     def _refresh_contact_stats(self) -> None:
         if self._contact_repository is None:
@@ -415,7 +447,7 @@ class MainWindow(QMainWindow):
                 self, "폴더 열기 실패", "데이터 폴더를 열지 못했습니다."
             )
 
-    @Slot(int, int, int, int, bool)
+    @Slot(int, int, int, int, bool, bool)
     def _save_operator_settings(
         self,
         first_countdown_seconds: int,
@@ -423,6 +455,7 @@ class MainWindow(QMainWindow):
         capture_count: int,
         max_print_copies: int,
         hide_mouse_cursor: bool,
+        fullscreen_mode: bool,
     ) -> None:
         if self._is_busy():
             self.admin_page.show_error("작업 중에는 설정을 변경할 수 없습니다.")
@@ -434,6 +467,7 @@ class MainWindow(QMainWindow):
                 max_print_copies=max_print_copies,
                 first_countdown_seconds=first_countdown_seconds,
                 hide_mouse_cursor=hide_mouse_cursor,
+                fullscreen_mode=fullscreen_mode,
             )
             self._settings_store.save(settings)
             self.config = replace(
@@ -443,17 +477,20 @@ class MainWindow(QMainWindow):
                 capture_count=settings.capture_count,
                 max_print_copies=settings.max_print_copies,
                 hide_mouse_cursor=settings.hide_mouse_cursor,
+                kiosk_fullscreen=settings.fullscreen_mode,
             )
             self.result_page.set_max_print_copies(settings.max_print_copies)
             self._logger.info(
                 "관리자 설정 적용: first_countdown=%s, countdown=%s, "
-                "capture_count=%s, max_print=%s, hide_cursor=%s",
+                "capture_count=%s, max_print=%s, hide_cursor=%s, fullscreen=%s",
                 settings.first_countdown_seconds,
                 settings.countdown_seconds,
                 settings.capture_count,
                 settings.max_print_copies,
                 settings.hide_mouse_cursor,
+                settings.fullscreen_mode,
             )
+            self._apply_fullscreen_mode(settings.fullscreen_mode)
             self._close_admin()
         except Exception:
             self._logger.exception("관리자 설정 저장 실패")
@@ -921,7 +958,7 @@ class MainWindow(QMainWindow):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
-            self.showNormal()
+            self._toggle_fullscreen()
             return
         super().keyPressEvent(event)
 

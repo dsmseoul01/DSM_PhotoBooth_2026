@@ -186,22 +186,11 @@ QWidget#contactStatsPanel {
 QLabel#contactStatsHeading { font-size: 25px; font-weight: 800; color: #ffffff; }
 QLabel#contactStat { font-size: 20px; color: #d0d0d0; }
 QWidget#settingsPanel QLabel { font-size: 20px; color: #d7d7d7; }
-QCheckBox#hideCursorCheckbox {
+QCheckBox#operatorCheckBox {
     min-height: 48px;
     spacing: 14px;
     color: #eeeeee;
     font-size: 19px;
-}
-QCheckBox#hideCursorCheckbox::indicator {
-    width: 28px;
-    height: 28px;
-    border: 2px solid #9a9a9a;
-    border-radius: 6px;
-    background: #1b1b1b;
-}
-QCheckBox#hideCursorCheckbox::indicator:checked {
-    border-color: #ffffff;
-    background: #ffffff;
 }
 QSpinBox {
     min-height: 54px;

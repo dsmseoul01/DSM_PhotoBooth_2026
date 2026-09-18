@@ -6,6 +6,7 @@
   "capture_count": 4,
   "max_print_copies": 3,
   "hide_mouse_cursor": false,
+  "fullscreen_mode": false,
   "output_width": 1200,
   "output_height": 1800,
   "output_dpi": 300,

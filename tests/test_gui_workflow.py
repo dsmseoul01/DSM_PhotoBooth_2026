@@ -472,7 +472,7 @@ def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
     assert not window.open_admin_with_pin("wrong")
     assert window.open_admin_with_pin(config.admin_pin)
     assert window.stack.currentWidget() is window.admin_page
-    window.admin_page.set_values(10, 6, 7, 8, True)
+    window.admin_page.set_values(10, 6, 7, 8, True, True)
     window.admin_page._save()
     app.processEvents()
 
@@ -481,12 +481,96 @@ def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
     assert window.config.countdown_seconds == 6
     assert window.config.capture_count == 7
     assert window.config.hide_mouse_cursor
+    assert window.config.kiosk_fullscreen
+    assert window.isFullScreen()
     assert window.config.max_print_copies == 8
     assert window.result_page.max_print_copies == 8
     saved = OperatorSettingsStore(config.operator_settings_path).load(
         OperatorSettings(8, 4, 1, 10)
     )
-    assert saved == OperatorSettings(6, 7, 8, 10, hide_mouse_cursor=True)
+    assert saved == OperatorSettings(
+        6,
+        7,
+        8,
+        10,
+        hide_mouse_cursor=True,
+        fullscreen_mode=True,
+    )
+    close_test_window(window)
+
+
+def test_f11_toggles_fullscreen_and_persists_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = replace(
+        fast_config(tmp_path),
+        first_countdown_seconds=3,
+        countdown_seconds=3,
+    )
+    window = MainWindow(config)
+    window.show()
+    window.activateWindow()
+    window.setFocus()
+    app.processEvents()
+
+    assert not window.isFullScreen()
+    assert not window.admin_page.fullscreen_checkbox.isChecked()
+    QTest.keyClick(window, Qt.Key.Key_F11)
+    app.processEvents()
+
+    assert window.isFullScreen()
+    assert window.config.kiosk_fullscreen
+    assert window.admin_page.fullscreen_checkbox.isChecked()
+    loaded = OperatorSettingsStore(config.operator_settings_path).load(
+        OperatorSettings(8, 4, 1, 10)
+    )
+    assert loaded.fullscreen_mode
+
+    monkeypatch.setattr(
+        QInputDialog,
+        "getText",
+        staticmethod(lambda *args, **kwargs: (config.admin_pin, True)),
+    )
+    QTest.keyClick(window, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier)
+    app.processEvents()
+    assert window.stack.currentWidget() is window.admin_page
+    assert window.isFullScreen()
+    assert window.admin_page.fullscreen_checkbox.isChecked()
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    app.processEvents()
+    assert window.stack.currentWidget() is window.waiting_page
+    assert window.isFullScreen()
+
+    QTest.keyClick(window, Qt.Key.Key_F11)
+    app.processEvents()
+    assert not window.isFullScreen()
+    assert not window.config.kiosk_fullscreen
+    assert not window.admin_page.fullscreen_checkbox.isChecked()
+    loaded = OperatorSettingsStore(config.operator_settings_path).load(
+        OperatorSettings(8, 4, 1, 10, fullscreen_mode=True)
+    )
+    assert not loaded.fullscreen_mode
+    close_test_window(window)
+
+
+def test_admin_checkboxes_share_high_contrast_checkmark_widget(
+    tmp_path: Path,
+) -> None:
+    from ui.check_box import KioskCheckBox
+    from ui.contact_dialog import ConsentCheckBox
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(fast_config(tmp_path))
+
+    assert isinstance(window.admin_page.hide_cursor_checkbox, KioskCheckBox)
+    assert isinstance(window.admin_page.fullscreen_checkbox, KioskCheckBox)
+    assert isinstance(ConsentCheckBox("동의"), KioskCheckBox)
+    window.admin_page.hide_cursor_checkbox.click()
+    window.admin_page.fullscreen_checkbox.click()
+    app.processEvents()
+    assert window.admin_page.hide_cursor_checkbox.isChecked()
+    assert window.admin_page.fullscreen_checkbox.isChecked()
     close_test_window(window)
 
 

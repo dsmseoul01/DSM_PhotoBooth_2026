@@ -100,6 +100,9 @@ def load_config(
     capture_count = int(data.get("capture_count", photo_count))
     max_print_copies = int(data.get("max_print_copies", 1))
     hide_mouse_cursor = bool(data.get("hide_mouse_cursor", False))
+    kiosk_fullscreen = bool(
+        data.get("fullscreen_mode", data.get("kiosk_fullscreen", False))
+    )
     width = int(data.get("output_width", 1200))
     height = int(data.get("output_height", 1800))
     if countdown < 0:
@@ -185,6 +188,7 @@ def load_config(
         max_print_copies=max_print_copies,
         first_countdown_seconds=first_countdown,
         hide_mouse_cursor=hide_mouse_cursor,
+        fullscreen_mode=kiosk_fullscreen,
     )
     effective_settings = (
         OperatorSettingsStore(operator_settings_path).load(defaults)
@@ -214,7 +218,7 @@ def load_config(
         mock_capture_delay_ms=max(0, int(data.get("mock_capture_delay_ms", 150))),
         mock_print_delay_ms=max(0, int(data.get("mock_print_delay_ms", 700))),
         mock_source_directory=_resolve(root, data.get("mock_source_directory", "test_images")),
-        kiosk_fullscreen=bool(data.get("kiosk_fullscreen", False)),
+        kiosk_fullscreen=effective_settings.fullscreen_mode,
         admin_pin=str(data.get("admin_pin", "1234")),
         operator_settings_path=operator_settings_path,
         contact_database_path=_resolve(

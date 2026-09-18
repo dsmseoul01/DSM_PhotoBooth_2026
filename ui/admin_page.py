@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -11,10 +10,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ui.check_box import KioskCheckBox
 
 
 class AdminPage(QWidget):
-    save_requested = Signal(int, int, int, int, bool)
+    save_requested = Signal(int, int, int, int, bool, bool)
     cancel_requested = Signal()
     export_contacts_requested = Signal()
     open_data_folder_requested = Signal()
@@ -44,20 +44,24 @@ class AdminPage(QWidget):
         self.countdown_spin = self._spin_box(3, 10, "초")
         self.capture_count_spin = self._spin_box(4, 8, "장")
         self.max_print_copies_spin = self._spin_box(1, 8, "장")
-        self.hide_cursor_checkbox = QCheckBox("사용")
-        self.hide_cursor_checkbox.setObjectName("hideCursorCheckbox")
+        self.hide_cursor_checkbox = KioskCheckBox("사용")
+        self.hide_cursor_checkbox.setObjectName("operatorCheckBox")
+        self.fullscreen_checkbox = KioskCheckBox("사용")
+        self.fullscreen_checkbox.setObjectName("operatorCheckBox")
 
         form.addRow("첫 촬영 카운트다운", self.first_countdown_spin)
         form.addRow("이후 촬영 카운트다운", self.countdown_spin)
         form.addRow("실제 촬영 장수", self.capture_count_spin)
         form.addRow("최대 인쇄 가능 매수", self.max_print_copies_spin)
         form.addRow("마우스 포인터 숨기기", self.hide_cursor_checkbox)
+        form.addRow("전체화면 모드", self.fullscreen_checkbox)
         self._setting_editors = (
             self.first_countdown_spin,
             self.countdown_spin,
             self.capture_count_spin,
             self.max_print_copies_spin,
             self.hide_cursor_checkbox,
+            self.fullscreen_checkbox,
         )
 
         contact_panel = QWidget()
@@ -128,12 +132,14 @@ class AdminPage(QWidget):
         capture_count: int,
         max_print_copies: int,
         hide_mouse_cursor: bool = False,
+        fullscreen_mode: bool = False,
     ) -> None:
         self.first_countdown_spin.setValue(first_countdown_seconds)
         self.countdown_spin.setValue(countdown_seconds)
         self.capture_count_spin.setValue(capture_count)
         self.max_print_copies_spin.setValue(max_print_copies)
         self.hide_cursor_checkbox.setChecked(hide_mouse_cursor)
+        self.fullscreen_checkbox.setChecked(fullscreen_mode)
         self.show_error("")
 
     def set_editing_enabled(self, enabled: bool) -> None:
@@ -160,4 +166,5 @@ class AdminPage(QWidget):
             self.capture_count_spin.value(),
             self.max_print_copies_spin.value(),
             self.hide_cursor_checkbox.isChecked(),
+            self.fullscreen_checkbox.isChecked(),
         )

@@ -16,7 +16,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-기본 설정은 창 모드입니다. 행사 리허설 때 `config/config.json`의 `kiosk_fullscreen`을 `true`로 바꾸면 전체 화면으로 시작합니다. 전체 화면에서 `Esc`를 누르면 창 모드가 됩니다.
+기본 설정은 창 모드입니다. 관리자 화면의 `전체화면 모드` 또는 `F11`로 전체화면을 전환할 수 있으며, 마지막 상태는 다음 실행에도 유지됩니다. 전체화면에서 `Esc`를 누르면 창 모드로 전환됩니다.
 
 ## 현재 동작
 
@@ -81,6 +81,7 @@ sessions/20260916_180501_a1b2c3/
 - `capture_count`: 실제 촬영 장수입니다. 관리자 화면에서 4~8장으로 조정합니다.
 - `max_print_copies`: 한 번에 선택할 수 있는 최대 인쇄 매수입니다. 관리자 화면에서 1~8장으로 조정합니다.
 - `hide_mouse_cursor`: 터치스크린 운영 시 일반 사용자 화면의 마우스 포인터를 숨깁니다.
+- `fullscreen_mode`: 제목 표시줄 없는 전체화면으로 실행합니다. 관리자 설정 또는 `F11`로 변경할 수 있습니다.
 - `admin_pin`: 관리자 화면 진입 PIN입니다. 초기값은 `1234`이며 행사 전 변경을 권장합니다.
 - `operator_settings_path`: 관리자 화면에서 저장한 운영값 파일입니다. 기본값은 `config/operator_settings.json`입니다.
 - `contact_database_path`: 사진 전달 신청을 저장하는 SQLite 파일입니다. 기본값은 `data/contact_requests.sqlite3`입니다.
