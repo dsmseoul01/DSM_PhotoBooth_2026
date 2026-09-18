@@ -33,7 +33,7 @@ class WaitingPage(QWidget):
         self.admin_button.clicked.connect(self.admin_requested)
         admin_row.addWidget(self.admin_button)
 
-        self.title = QLabel("DSM Photo Booth")
+        self.title = QLabel("DSM Seoul1 Photo Booth")
         self.title.setObjectName("waitingTitle")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setProperty("alluraFont", bool(load_allura_font()))

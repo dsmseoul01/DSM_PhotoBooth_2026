@@ -17,6 +17,7 @@ def test_operator_settings_are_saved_and_loaded_atomically(tmp_path: Path) -> No
         capture_count=7,
         max_print_copies=4,
         first_countdown_seconds=11,
+        hide_mouse_cursor=True,
     )
 
     store.save(expected)
@@ -65,6 +66,7 @@ def test_legacy_settings_without_first_countdown_use_current_default(
     loaded = OperatorSettingsStore(path).load(OperatorSettings(8, 4, 1, 10))
 
     assert loaded == OperatorSettings(5, 6, 2, 10)
+    assert not loaded.hide_mouse_cursor
 
 
 def test_saved_operator_settings_are_loaded_on_next_start(tmp_path: Path) -> None:
@@ -76,7 +78,9 @@ def test_saved_operator_settings_are_loaded_on_next_start(tmp_path: Path) -> Non
     config_path.write_text(
         json.dumps(config_data, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    OperatorSettingsStore(settings_path).save(OperatorSettings(5, 8, 2, 12))
+    OperatorSettingsStore(settings_path).save(
+        OperatorSettings(5, 8, 2, 12, hide_mouse_cursor=True)
+    )
 
     config = load_config(config_path, root)
 
@@ -84,3 +88,4 @@ def test_saved_operator_settings_are_loaded_on_next_start(tmp_path: Path) -> Non
     assert config.first_countdown_seconds == 12
     assert config.capture_count == 8
     assert config.max_print_copies == 2
+    assert config.hide_mouse_cursor

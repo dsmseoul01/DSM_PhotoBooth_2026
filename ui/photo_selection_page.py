@@ -99,6 +99,63 @@ class PhotoChoiceCard(QFrame):
         super().mousePressEvent(event)
 
 
+class PhotoPreviewLabel(QLabel):
+    slot_clicked = Signal(int)
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self._slot_regions: list[tuple[int, int, int, int, int]] = []
+        self._canvas_size = (1, 1)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_slot_regions(
+        self,
+        photo_slots: list[list[int]] | list[tuple[int, int, int, int]],
+        copy_offsets: list[list[int]] | list[tuple[int, int]],
+        canvas_size: tuple[int, int],
+    ) -> None:
+        regions: list[tuple[int, int, int, int, int]] = []
+        for order, raw_slot in enumerate(photo_slots):
+            x, y, width, height = (int(value) for value in raw_slot)
+            for raw_offset in copy_offsets:
+                offset_x, offset_y = (int(value) for value in raw_offset)
+                regions.append(
+                    (order, x + offset_x, y + offset_y, width, height)
+                )
+        self._slot_regions = regions
+        self._canvas_size = canvas_size
+
+    def slot_at(self, position) -> int | None:
+        pixmap = self.pixmap()
+        if pixmap is None or pixmap.isNull():
+            return None
+        content = self.contentsRect()
+        left = content.x() + (content.width() - pixmap.width()) // 2
+        top = content.y() + (content.height() - pixmap.height()) // 2
+        relative_x = position.x() - left
+        relative_y = position.y() - top
+        if not (
+            0 <= relative_x < pixmap.width()
+            and 0 <= relative_y < pixmap.height()
+        ):
+            return None
+        canvas_x = relative_x * self._canvas_size[0] / pixmap.width()
+        canvas_y = relative_y * self._canvas_size[1] / pixmap.height()
+        for order, x, y, width, height in self._slot_regions:
+            if x <= canvas_x < x + width and y <= canvas_y < y + height:
+                return order
+        return None
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            order = self.slot_at(event.position().toPoint())
+            if order is not None:
+                self.slot_clicked.emit(order)
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+
 class PhotoSelectionPage(QWidget):
     selection_confirmed = Signal(object)
     selection_changed = Signal(object)
@@ -124,14 +181,15 @@ class PhotoSelectionPage(QWidget):
         self.grid.setVerticalSpacing(16)
         preview_panel = QVBoxLayout()
         preview_panel.setContentsMargins(0, 0, 0, 0)
-        self.final_preview = QLabel("사진을 순서대로 선택해 주세요")
+        self.final_preview = PhotoPreviewLabel("사진을 순서대로 선택해 주세요")
         self.final_preview.setObjectName("finalFramePreview")
         self.final_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.final_preview.setMinimumSize(320, 480)
+        self.final_preview.slot_clicked.connect(self.deselect_preview_slot)
         preview_panel.addWidget(self.final_preview, 1)
         content.addWidget(self.grid_host, 5)
         content.addLayout(preview_panel, 4)
-        self.selection_status = QLabel("0 / 4 선택")
+        self.selection_status = QLabel("0 / 4")
         self.selection_status.setObjectName("selectionStatus")
         self.selection_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.confirm_button = QPushButton("선택 완료")
@@ -158,6 +216,27 @@ class PhotoSelectionPage(QWidget):
         self.set_busy(False)
         self._refresh_selection()
 
+    def set_preview_layout(
+        self,
+        photo_slots: list[list[int]] | list[tuple[int, int, int, int]],
+        copy_offsets: list[list[int]] | list[tuple[int, int]],
+        canvas_size: tuple[int, int],
+    ) -> None:
+        self.final_preview.set_slot_regions(
+            photo_slots,
+            copy_offsets,
+            canvas_size,
+        )
+
+    def deselect_preview_slot(self, order: int) -> None:
+        if self.model is None or not self.grid_host.isEnabled():
+            return
+        selected_indices = self.model.selected_indices
+        if not 0 <= order < len(selected_indices):
+            return
+        self.model.toggle(selected_indices[order])
+        self._refresh_selection()
+
     def select_index(self, index: int) -> None:
         if self.model is None or not self.grid_host.isEnabled():
             return
@@ -182,7 +261,8 @@ class PhotoSelectionPage(QWidget):
         self._preview_pixmap = QPixmap()
         self.final_preview.setPixmap(QPixmap())
         self.final_preview.setText("사진을 순서대로 선택해 주세요")
-        self.selection_status.setText("0 / 4 선택")
+        self.final_preview.set_slot_regions([], [], (1, 1))
+        self.selection_status.setText("0 / 4")
         self.confirm_button.setEnabled(False)
         self.grid_host.setEnabled(True)
 
@@ -192,9 +272,7 @@ class PhotoSelectionPage(QWidget):
         for index, card in enumerate(self.cards):
             card.set_selection_number(self.model.selection_number(index))
         selected_count = len(self.model.selected_indices)
-        self.selection_status.setText(
-            f"{selected_count} / {self.model.required_count} 선택"
-        )
+        self.selection_status.setText(f"{selected_count} / {self.model.required_count}")
         self.confirm_button.setEnabled(self.model.is_complete)
         self.selection_changed.emit(self.model.selected_photos)
 
@@ -207,7 +285,7 @@ class PhotoSelectionPage(QWidget):
         self.final_preview.setText("")
         self.final_preview.setPixmap(
             pixmap.scaled(
-                self.final_preview.size(),
+                self.final_preview.contentsRect().size(),
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
@@ -218,7 +296,7 @@ class PhotoSelectionPage(QWidget):
         if not self._preview_pixmap.isNull():
             self.final_preview.setPixmap(
                 self._preview_pixmap.scaled(
-                    self.final_preview.size(),
+                    self.final_preview.contentsRect().size(),
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )

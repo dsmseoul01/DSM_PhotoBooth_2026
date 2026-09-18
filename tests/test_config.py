@@ -12,6 +12,7 @@ def test_default_project_config_loads() -> None:
     assert config.first_countdown_seconds == 10
     assert config.countdown_seconds == 8
     assert config.countdown_start == 8
+    assert not config.hide_mouse_cursor
     assert config.photo_count == 4
     assert config.capture_count == 4
     assert config.max_print_copies == 3

@@ -7,8 +7,17 @@ from io import BytesIO
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, QUrl, Slot
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QKeyEvent, QPixmap
+from PySide6.QtGui import (
+    QCloseEvent,
+    QCursor,
+    QDesktopServices,
+    QKeyEvent,
+    QKeySequence,
+    QPixmap,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFileDialog,
     QInputDialog,
@@ -16,6 +25,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QStackedWidget,
+    QWidget,
 )
 
 from camera.base import CameraController
@@ -49,6 +59,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config = config
         self._logger = logging.getLogger("dsm_photo_booth")
+        self._cursor_override_active = False
+        self._admin_return_widget: QWidget | None = None
+
         for warning in config.frame_scan_warnings:
             self._logger.warning("프레임 탐색: %s", warning)
         self._thread: QThread | None = None
@@ -116,10 +129,22 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.photo_selection_page)
         self.stack.addWidget(self.result_page)
         self.setCentralWidget(self.stack)
+        self._admin_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        self._admin_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._admin_shortcut.activated.connect(self._request_admin_pin)
+        self._admin_escape_shortcut = QShortcut(QKeySequence("Esc"), self)
+        self._admin_escape_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._admin_escape_shortcut.activated.connect(self._close_admin)
+        self._admin_escape_shortcut.setEnabled(False)
+        self._cursor_toggle_shortcut = QShortcut(QKeySequence("Ctrl+Shift+M"), self)
+        self._cursor_toggle_shortcut.activated.connect(self._toggle_mouse_cursor)
+        self._close_shortcut = QShortcut(QKeySequence("Alt+F4"), self)
+        self._close_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._close_shortcut.activated.connect(self.close)
 
         self.waiting_page.start_requested.connect(self.show_frame_selection)
         self.waiting_page.admin_requested.connect(self._request_admin_pin)
-        self.admin_page.cancel_requested.connect(self.show_waiting)
+        self.admin_page.cancel_requested.connect(self._close_admin)
         self.admin_page.save_requested.connect(self._save_operator_settings)
         self.admin_page.export_contacts_requested.connect(self.export_contacts_csv)
         self.admin_page.open_data_folder_requested.connect(self.open_data_folder)
@@ -146,6 +171,8 @@ class MainWindow(QMainWindow):
         self._connect_camera()
         self._connect_printer()
         self.show_waiting()
+
+        self._apply_cursor_visibility()
 
     def _make_camera(self) -> CameraController:
         if self.config.camera_mode != "mock":
@@ -196,7 +223,7 @@ class MainWindow(QMainWindow):
         self.waiting_page.set_printer_status(
             self._printer.is_available(), self.config.printer_mode == "mock"
         )
-        self.stack.setCurrentWidget(self.waiting_page)
+        self._show_user_page(self.waiting_page)
 
     @Slot()
     def show_frame_selection(self) -> None:
@@ -232,31 +259,97 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _request_admin_pin(self) -> None:
-        if self._is_busy():
+        if self.stack.currentWidget() is self.admin_page:
             return
+        self._admin_return_widget = self.stack.currentWidget()
+        self._apply_cursor_visibility(force_visible=True)
         pin, accepted = QInputDialog.getText(
             self,
             "관리자 모드",
             "관리자 PIN을 입력해 주세요.",
             QLineEdit.EchoMode.Password,
         )
-        if accepted:
-            self.open_admin_with_pin(pin)
+        if accepted and self.open_admin_with_pin(pin):
+            return
+        self._admin_return_widget = None
+        self._apply_cursor_visibility()
 
     def open_admin_with_pin(self, pin: str) -> bool:
-        if self._is_busy() or pin != self.config.admin_pin:
-            if pin != self.config.admin_pin:
-                self.waiting_page.show_error("관리자 PIN이 올바르지 않습니다.")
+        if pin != self.config.admin_pin:
+            self.waiting_page.show_error("관리자 PIN이 올바르지 않습니다.")
             return False
+        if self._admin_return_widget is None:
+            current = self.stack.currentWidget()
+            self._admin_return_widget = (
+                current if current is not self.admin_page else self.waiting_page
+            )
+        self._apply_cursor_visibility(force_visible=True)
         self.admin_page.set_values(
             self.config.first_countdown_seconds,
             self.config.countdown_seconds,
             self.config.capture_count,
             self.config.max_print_copies,
+            self.config.hide_mouse_cursor,
         )
+        self.admin_page.set_editing_enabled(not self._is_busy())
         self._refresh_contact_stats()
         self.stack.setCurrentWidget(self.admin_page)
+        self._admin_escape_shortcut.setEnabled(True)
         return True
+
+    @Slot()
+    def _close_admin(self) -> None:
+        if self.stack.currentWidget() is not self.admin_page:
+            return
+        target = self._admin_return_widget or self.waiting_page
+        if target is self.admin_page:
+            target = self.waiting_page
+        self.stack.setCurrentWidget(target)
+        self._admin_return_widget = None
+        self._admin_escape_shortcut.setEnabled(False)
+        self._apply_cursor_visibility()
+
+    def _show_user_page(self, page: QWidget) -> None:
+        if self.stack.currentWidget() is self.admin_page:
+            self._admin_return_widget = page
+            return
+        self.stack.setCurrentWidget(page)
+
+    def _apply_cursor_visibility(self, *, force_visible: bool = False) -> None:
+        should_hide = self.config.hide_mouse_cursor and not force_visible
+        if should_hide and not self._cursor_override_active:
+            QApplication.setOverrideCursor(QCursor(Qt.CursorShape.BlankCursor))
+            self._cursor_override_active = True
+        elif not should_hide and self._cursor_override_active:
+            QApplication.restoreOverrideCursor()
+            self._cursor_override_active = False
+
+    @Slot()
+    def _toggle_mouse_cursor(self) -> None:
+        hide_mouse_cursor = not self.config.hide_mouse_cursor
+        settings = OperatorSettings(
+            countdown_seconds=self.config.countdown_seconds,
+            capture_count=self.config.capture_count,
+            max_print_copies=self.config.max_print_copies,
+            first_countdown_seconds=self.config.first_countdown_seconds,
+            hide_mouse_cursor=hide_mouse_cursor,
+        )
+        try:
+            self._settings_store.save(settings)
+        except Exception:
+            self._logger.exception("마우스 포인터 설정 저장 실패")
+            return
+        self.config = replace(
+            self.config,
+            hide_mouse_cursor=hide_mouse_cursor,
+        )
+        self.admin_page.hide_cursor_checkbox.setChecked(hide_mouse_cursor)
+        self._logger.info(
+            "마우스 포인터 숨김 설정 변경: enabled=%s", hide_mouse_cursor
+        )
+        self._apply_cursor_visibility(
+            force_visible=self.stack.currentWidget() is self.admin_page
+        )
 
     def _refresh_contact_stats(self) -> None:
         if self._contact_repository is None:
@@ -322,20 +415,25 @@ class MainWindow(QMainWindow):
                 self, "폴더 열기 실패", "데이터 폴더를 열지 못했습니다."
             )
 
-    @Slot(int, int, int, int)
+    @Slot(int, int, int, int, bool)
     def _save_operator_settings(
         self,
         first_countdown_seconds: int,
         countdown_seconds: int,
         capture_count: int,
         max_print_copies: int,
+        hide_mouse_cursor: bool,
     ) -> None:
+        if self._is_busy():
+            self.admin_page.show_error("작업 중에는 설정을 변경할 수 없습니다.")
+            return
         try:
             settings = OperatorSettings(
-                countdown_seconds,
-                capture_count,
-                max_print_copies,
-                first_countdown_seconds,
+                countdown_seconds=countdown_seconds,
+                capture_count=capture_count,
+                max_print_copies=max_print_copies,
+                first_countdown_seconds=first_countdown_seconds,
+                hide_mouse_cursor=hide_mouse_cursor,
             )
             self._settings_store.save(settings)
             self.config = replace(
@@ -344,16 +442,19 @@ class MainWindow(QMainWindow):
                 countdown_seconds=settings.countdown_seconds,
                 capture_count=settings.capture_count,
                 max_print_copies=settings.max_print_copies,
+                hide_mouse_cursor=settings.hide_mouse_cursor,
             )
             self.result_page.set_max_print_copies(settings.max_print_copies)
             self._logger.info(
-                "관리자 설정 적용: first_countdown=%s, countdown=%s, capture_count=%s, max_print=%s",
+                "관리자 설정 적용: first_countdown=%s, countdown=%s, "
+                "capture_count=%s, max_print=%s, hide_cursor=%s",
                 settings.first_countdown_seconds,
                 settings.countdown_seconds,
                 settings.capture_count,
                 settings.max_print_copies,
+                settings.hide_mouse_cursor,
             )
-            self.show_waiting()
+            self._close_admin()
         except Exception:
             self._logger.exception("관리자 설정 저장 실패")
             self.admin_page.show_error("설정을 저장하지 못했습니다. 다시 시도해 주세요.")
@@ -456,17 +557,23 @@ class MainWindow(QMainWindow):
             self._show_result(self._pending_result_path)
             self._pending_result_path = None
         elif self._pending_selection_paths:
+            layout = self.config.layout_for(self._selected_layout_id)
+            self.photo_selection_page.set_preview_layout(
+                list(layout.get("photo_slots", [])),
+                list(layout.get("copy_offsets", [[0, 0]])),
+                (self.config.output_width, self.config.output_height),
+            )
             self.photo_selection_page.set_photos(
                 self._pending_selection_paths, self.config.photo_count
             )
-            self.stack.setCurrentWidget(self.photo_selection_page)
+            self._show_user_page(self.photo_selection_page)
             self._pending_selection_paths = []
         elif self._pending_capture_error:
             self.waiting_page.show_error(self._pending_capture_error)
             self.waiting_page.set_camera_status(
                 self._camera.is_connected(), self.config.mock_camera
             )
-            self.stack.setCurrentWidget(self.waiting_page)
+            self._show_user_page(self.waiting_page)
             self._pending_capture_error = ""
 
     @Slot(object)
@@ -563,7 +670,7 @@ class MainWindow(QMainWindow):
         )
         self._pending_frame_previews = {}
         self._pending_frame_preview_error = ""
-        self.stack.setCurrentWidget(self.frame_design_page)
+        self._show_user_page(self.frame_design_page)
 
     @Slot(str)
     def start_final_composition(self, frame_id: str) -> None:
@@ -621,7 +728,7 @@ class MainWindow(QMainWindow):
                 self._pending_compose_error or "사진 합성을 완료하지 못했습니다."
             )
             self.frame_design_page.capture_button.setEnabled(True)
-            self.stack.setCurrentWidget(self.waiting_page)
+            self._show_user_page(self.waiting_page)
         self._pending_compose_error = ""
 
     def _show_result(self, result_path: Path) -> None:
@@ -634,7 +741,7 @@ class MainWindow(QMainWindow):
         self.result_page.set_result(
             self._current_result_path, f"{layout_name} · {frame_name}"
         )
-        self.stack.setCurrentWidget(self.result_page)
+        self._show_user_page(self.result_page)
 
     @Slot()
     def return_home_after_result(self) -> None:
@@ -825,6 +932,7 @@ class MainWindow(QMainWindow):
             heading="프로그램을 종료할까요?",
             body="촬영 또는 인쇄 작업 중이라면 완료 후 종료해 주세요.",
             accept_text="종료",
+            default_accept=True,
         )
 
     def _show_busy_close_warning(self) -> None:
@@ -839,10 +947,14 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if self._is_busy():
+            self._apply_cursor_visibility(force_visible=True)
             self._show_busy_close_warning()
+            self._apply_cursor_visibility()
             event.ignore()
             return
+        self._apply_cursor_visibility(force_visible=True)
         if not self._confirm_close():
+            self._apply_cursor_visibility()
             event.ignore()
             return
         if self._worker is not None:
@@ -874,4 +986,5 @@ class MainWindow(QMainWindow):
         self._stop_live_view()
         self._camera.disconnect()
         self._printer.disconnect()
+        self._apply_cursor_visibility(force_visible=True)
         event.accept()

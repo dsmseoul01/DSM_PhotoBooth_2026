@@ -18,6 +18,7 @@ class AppConfig:
     photo_count: int
     capture_count: int
     max_print_copies: int
+    hide_mouse_cursor: bool
     output_width: int
     output_height: int
     output_dpi: int
@@ -98,6 +99,7 @@ def load_config(
     photo_count = int(data.get("photo_count", 4))
     capture_count = int(data.get("capture_count", photo_count))
     max_print_copies = int(data.get("max_print_copies", 1))
+    hide_mouse_cursor = bool(data.get("hide_mouse_cursor", False))
     width = int(data.get("output_width", 1200))
     height = int(data.get("output_height", 1800))
     if countdown < 0:
@@ -178,7 +180,11 @@ def load_config(
         root, data.get("operator_settings_path", "config/operator_settings.json")
     )
     defaults = OperatorSettings(
-        countdown, capture_count, max_print_copies, first_countdown
+        countdown_seconds=countdown,
+        capture_count=capture_count,
+        max_print_copies=max_print_copies,
+        first_countdown_seconds=first_countdown,
+        hide_mouse_cursor=hide_mouse_cursor,
     )
     effective_settings = (
         OperatorSettingsStore(operator_settings_path).load(defaults)
@@ -194,6 +200,7 @@ def load_config(
         photo_count=photo_count,
         capture_count=effective_settings.capture_count,
         max_print_copies=effective_settings.max_print_copies,
+        hide_mouse_cursor=effective_settings.hide_mouse_cursor,
         output_width=width,
         output_height=height,
         output_dpi=int(data.get("output_dpi", 300)),

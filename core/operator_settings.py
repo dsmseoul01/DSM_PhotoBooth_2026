@@ -13,6 +13,7 @@ class OperatorSettings:
     capture_count: int
     max_print_copies: int
     first_countdown_seconds: int | None = None
+    hide_mouse_cursor: bool = False
 
     def __post_init__(self) -> None:
         if self.first_countdown_seconds is None:
@@ -53,6 +54,9 @@ class OperatorSettingsStore:
                         "first_countdown_seconds",
                         defaults.first_countdown_seconds,
                     )
+                ),
+                hide_mouse_cursor=bool(
+                    data.get("hide_mouse_cursor", defaults.hide_mouse_cursor)
                 ),
             )
         except Exception:

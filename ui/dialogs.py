@@ -47,6 +47,7 @@ def ask_user_confirmation(
     body: str,
     accept_text: str,
     cancel_text: str = "취소",
+    default_accept: bool = False,
 ) -> bool:
     dialog = QMessageBox(parent)
     dialog.setIcon(QMessageBox.Icon.Question)
@@ -56,7 +57,8 @@ def ask_user_confirmation(
         dialog.setInformativeText(body)
     cancel_button = dialog.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
     accept_button = dialog.addButton(accept_text, QMessageBox.ButtonRole.AcceptRole)
-    dialog.setDefaultButton(cancel_button)
+    dialog.setDefaultButton(accept_button if default_accept else cancel_button)
+    dialog.setEscapeButton(cancel_button)
     configure_user_message_box(dialog)
     dialog.exec()
     return dialog.clickedButton() is accept_button

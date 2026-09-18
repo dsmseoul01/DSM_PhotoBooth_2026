@@ -11,11 +11,12 @@ from PIL import Image
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -25,6 +26,7 @@ from core.config import load_config  # noqa: E402
 from core.operator_settings import OperatorSettings, OperatorSettingsStore  # noqa: E402
 from ui.dialogs import (  # noqa: E402
     USER_DIALOG_MINIMUM_WIDTH,
+    ask_user_confirmation,
     configure_user_message_box,
 )
 from ui.main_window import MainWindow  # noqa: E402
@@ -213,7 +215,7 @@ def test_waiting_page_uses_full_screen_start_without_primary_button() -> None:
     QTest.mouseClick(page, Qt.MouseButton.LeftButton)
     assert starts == [True]
     assert page.title.alignment() == Qt.AlignmentFlag.AlignCenter
-    assert page.title.text() == "DSM Photo Booth"
+    assert page.title.text() == "DSM Seoul1 Photo Booth"
     assert page.title.property("alluraFont") is True
     assert page.subtitle.alignment() == Qt.AlignmentFlag.AlignCenter
     assert page.start_prompt.alignment() == Qt.AlignmentFlag.AlignCenter
@@ -264,7 +266,7 @@ def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None
     assert window.admin_page.contact_session_count_label.text() == (
         "전달 신청 세션 1건"
     )
-    assert window.result_page.receive_button.text() == "연락처로 받기"
+    assert window.result_page.receive_button.text() == "연락처로 사진 받기"
     assert window.result_page.receive_button.objectName() == "compactSecondary"
     assert window.result_page.retake_button.text() == "처음으로"
     assert window.result_page.retake_button.objectName() == "secondary"
@@ -470,7 +472,7 @@ def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
     assert not window.open_admin_with_pin("wrong")
     assert window.open_admin_with_pin(config.admin_pin)
     assert window.stack.currentWidget() is window.admin_page
-    window.admin_page.set_values(10, 6, 7, 8)
+    window.admin_page.set_values(10, 6, 7, 8, True)
     window.admin_page._save()
     app.processEvents()
 
@@ -478,12 +480,13 @@ def test_admin_settings_are_applied_and_persisted(tmp_path: Path) -> None:
     assert window.config.first_countdown_seconds == 10
     assert window.config.countdown_seconds == 6
     assert window.config.capture_count == 7
+    assert window.config.hide_mouse_cursor
     assert window.config.max_print_copies == 8
     assert window.result_page.max_print_copies == 8
     saved = OperatorSettingsStore(config.operator_settings_path).load(
         OperatorSettings(8, 4, 1, 10)
     )
-    assert saved == OperatorSettings(6, 7, 8, 10)
+    assert saved == OperatorSettings(6, 7, 8, 10, hide_mouse_cursor=True)
     close_test_window(window)
 
 
@@ -642,4 +645,210 @@ def test_capture_home_safely_cancels_and_returns_to_waiting(tmp_path: Path) -> N
     assert not window._return_home_after_capture
     assert not window._camera.is_live_view_active()
     assert window._camera.live_view_stop_count == 1
+    close_test_window(window)
+
+
+def test_preview_slot_touch_deselects_and_renumbers(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    paths: list[Path] = []
+    for index in range(4):
+        path = tmp_path / f"preview_photo_{index}.jpg"
+        Image.new("RGB", (900, 600), (40 * index, 90, 130)).save(path)
+        paths.append(path)
+
+    page = PhotoSelectionPage()
+    slots = [
+        [0, 0, 600, 450],
+        [0, 450, 600, 450],
+        [0, 900, 600, 450],
+        [0, 1350, 600, 450],
+    ]
+    page.set_preview_layout(slots, [[0, 0], [600, 0]], (1200, 1800))
+    page.set_photos(paths)
+    page.resize(1100, 800)
+    page.show()
+    app.processEvents()
+    preview = QPixmap(360, 540)
+    preview.fill(QColor("#777777"))
+    page.set_preview(preview)
+    for index in (2, 0, 3, 1):
+        page.select_index(index)
+
+    assert page.selection_status.text() == "4 / 4"
+    assert page.confirm_button.isEnabled()
+    shown = page.final_preview.pixmap()
+    assert shown is not None and not shown.isNull()
+    content = page.final_preview.contentsRect()
+    left = content.x() + (content.width() - shown.width()) // 2
+    top = content.y() + (content.height() - shown.height()) // 2
+
+    def point_for(canvas_x: int, canvas_y: int) -> QPoint:
+        return QPoint(
+            left + round(canvas_x * shown.width() / 1200),
+            top + round(canvas_y * shown.height() / 1800),
+        )
+
+    QTest.mouseClick(
+        page.final_preview,
+        Qt.MouseButton.LeftButton,
+        pos=point_for(900, 675),
+    )
+    app.processEvents()
+
+    assert page.model is not None
+    assert page.model.selected_indices == (2, 3, 1)
+    assert page.cards[0].badge.text() == ""
+    assert [page.cards[index].badge.text() for index in (2, 3, 1)] == [
+        "1",
+        "2",
+        "3",
+    ]
+    assert page.selection_status.text() == "3 / 4"
+    assert not page.confirm_button.isEnabled()
+
+    QTest.mouseClick(
+        page.final_preview,
+        Qt.MouseButton.LeftButton,
+        pos=point_for(900, 1575),
+    )
+    app.processEvents()
+    assert page.model.selected_indices == (2, 3, 1)
+    assert page.selection_status.text() == "3 / 4"
+    page.close()
+
+
+def test_cursor_shortcuts_open_admin_restore_and_persist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = replace(
+        fast_config(tmp_path),
+        first_countdown_seconds=3,
+        countdown_seconds=3,
+        hide_mouse_cursor=True,
+    )
+    window = MainWindow(config)
+    window.show()
+    window.activateWindow()
+    window.setFocus()
+    app.processEvents()
+    monkeypatch.setattr(
+        QInputDialog,
+        "getText",
+        staticmethod(lambda *args, **kwargs: (config.admin_pin, True)),
+    )
+
+    assert window._cursor_override_active
+    assert window._admin_shortcut.key().toString() == "Ctrl+K"
+    QTest.keyClick(
+        window,
+        Qt.Key.Key_K,
+        Qt.KeyboardModifier.ControlModifier,
+    )
+    app.processEvents()
+    assert window.stack.currentWidget() is window.admin_page
+    assert not window._cursor_override_active
+
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    app.processEvents()
+    assert window.stack.currentWidget() is window.waiting_page
+    assert window._cursor_override_active
+
+    QTest.keyClick(
+        window,
+        Qt.Key.Key_M,
+        Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+    )
+    app.processEvents()
+    assert not window.config.hide_mouse_cursor
+    assert not window._cursor_override_active
+    loaded = OperatorSettingsStore(config.operator_settings_path).load(
+        OperatorSettings(8, 4, 1, 10, True)
+    )
+    assert not loaded.hide_mouse_cursor
+
+    QTest.keyClick(
+        window,
+        Qt.Key.Key_M,
+        Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+    )
+    app.processEvents()
+    assert window.config.hide_mouse_cursor
+    assert window._cursor_override_active
+    close_test_window(window)
+
+
+def test_ctrl_k_during_capture_preserves_running_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = replace(
+        fast_config(tmp_path),
+        first_countdown_seconds=20,
+        countdown_seconds=20,
+        countdown_interval_ms=50,
+    )
+    window = MainWindow(config)
+    window.show()
+    window.activateWindow()
+    window.setFocus()
+    app.processEvents()
+    window.start_capture("grid_2x2")
+    capture_thread = window._thread
+    monkeypatch.setattr(
+        QInputDialog,
+        "getText",
+        staticmethod(lambda *args, **kwargs: (config.admin_pin, True)),
+    )
+
+    QTest.keyClick(window, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier)
+    app.processEvents()
+    assert window.stack.currentWidget() is window.admin_page
+    assert window._thread is capture_thread
+    assert capture_thread is not None and capture_thread.isRunning()
+    assert not window.admin_page.save_button.isEnabled()
+
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    app.processEvents()
+    assert window.stack.currentWidget() is window.shooting_page
+    assert capture_thread.isRunning()
+    assert window.cancel_capture_and_return_home()
+    wait_until(app, lambda: window._thread is None)
+    close_test_window(window)
+
+
+def test_alt_f4_uses_close_confirmation_and_dialog_keyboard_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(fast_config(tmp_path))
+    window.show()
+    window.activateWindow()
+    window.setFocus()
+    app.processEvents()
+    close_requests: list[bool] = []
+    window._confirm_close = lambda: close_requests.append(True) and False
+
+    QTest.keyClick(window, Qt.Key.Key_F4, Qt.KeyboardModifier.AltModifier)
+    app.processEvents()
+    assert close_requests == [True]
+    assert window.isVisible()
+
+    observed: dict[str, str] = {}
+
+    def inspect_dialog(dialog: QMessageBox) -> int:
+        observed["default"] = dialog.defaultButton().text()
+        observed["escape"] = dialog.escapeButton().text()
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", inspect_dialog)
+    assert not ask_user_confirmation(
+        window,
+        window_title="종료",
+        heading="종료할까요?",
+        body="",
+        accept_text="종료",
+        default_accept=True,
+    )
+    assert observed == {"default": "종료", "escape": "취소"}
     close_test_window(window)

@@ -19,7 +19,7 @@ QLabel#waitingTitle {
 }
 QLabel#waitingTitle[alluraFont="true"] {
     font-family: "Allura";
-    font-size: 90px;
+    font-size: 112px;
     font-weight: 400;
     letter-spacing: 1px;
 }
@@ -186,6 +186,23 @@ QWidget#contactStatsPanel {
 QLabel#contactStatsHeading { font-size: 25px; font-weight: 800; color: #ffffff; }
 QLabel#contactStat { font-size: 20px; color: #d0d0d0; }
 QWidget#settingsPanel QLabel { font-size: 20px; color: #d7d7d7; }
+QCheckBox#hideCursorCheckbox {
+    min-height: 48px;
+    spacing: 14px;
+    color: #eeeeee;
+    font-size: 19px;
+}
+QCheckBox#hideCursorCheckbox::indicator {
+    width: 28px;
+    height: 28px;
+    border: 2px solid #9a9a9a;
+    border-radius: 6px;
+    background: #1b1b1b;
+}
+QCheckBox#hideCursorCheckbox::indicator:checked {
+    border-color: #ffffff;
+    background: #ffffff;
+}
 QSpinBox {
     min-height: 54px;
     min-width: 150px;
@@ -223,7 +240,7 @@ QLabel#selectionBadge {
     font-size: 21px;
     font-weight: 900;
 }
-QLabel#selectionStatus { color: #d0d0d0; font-size: 18px; }
+QLabel#selectionStatus { color: #d0d0d0; font-size: 20px; }
 QLabel#previewTitle { color: #d0d0d0; font-size: 18px; font-weight: 700; }
 QLabel#finalFramePreview {
     background: #222222;
