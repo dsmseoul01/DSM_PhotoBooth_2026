@@ -103,7 +103,7 @@ SELPHY 실제 인쇄를 시험할 때는 Windows에 CP1500 드라이버를 설�
 - `layouts.<id>.frames`: 기존 프레임의 표시 이름과 정렬 순서를 유지하는 선택 메타데이터입니다. 목록에 없는 새 PNG도 폴더에서 자동 발견됩니다.
 - `layouts.<id>.default_frame_id`: 해당 레이아웃에서 처음 선택되는 디자인입니다.
 
-현재 `grid_2x2`는 1200×1800 전체에 하나의 2행 2열 프레임을 배치합니다. `vertical_strip`만 같은 네 장을 좌우에 복제합니다. 세로 4컷 사진 선택 미리보기의 점선과 가위 표시는 선택 화면에만 존재하고 `result.jpg`에는 들어가지 않습니다.
+현재 `grid_2x2`는 1200×1800 전체에 하나의 2행 2열 프레임을 배치합니다. 사진 크기는 520×720이며 좌표는 `(60,80)`, `(620,80)`, `(60,840)`, `(620,840)`입니다. `vertical_strip`은 사진 500×350 네 장을 왼쪽 `(50,60)`, `(50,440)`, `(50,820)`, `(50,1200)`에 놓고 오른쪽에는 x를 600 더해 복제합니다. 프레임 배경은 전체 1200×1800 PNG를 그대로 사용하므로 양과 목자처럼 좌우가 이어지는 디자인도 가능합니다. 세로 4컷 사진 선택 미리보기의 점선과 가위 표시는 선택 화면에만 존재하고 `result.jpg`에는 들어가지 않습니다.
 
 새 프레임은 `assets/frames/grid_2x2/` 또는 `assets/frames/vertical_strip/`에 1200×1800 RGBA PNG로 넣고 앱을 다시 실행하면 됩니다. 해당 레이아웃의 모든 사진 슬롯은 alpha=0으로 투명해야 합니다. 규격 불일치, RGBA가 아닌 파일, 손상 파일, 사진 영역이 불투명한 파일은 건너뛰며 파일명과 원인을 로그에 남깁니다. 파일이 5개 이상이면 디자인 화면을 좌우로 밀거나 하단 스크롤바로 이동합니다.
 
@@ -192,9 +192,9 @@ pytest -q
 - 촬영 중 `처음으로`는 안전 지점까지 기다린 뒤 복귀합니다. 이미 DCC 내부에서 진행 중인 셔터/전송은 안전하게 강제 중단할 수 없으므로 최장 `camera_capture_timeout_seconds`까지 걸릴 수 있습니다. 기본값은 20초입니다. 촬영/연결 확인 스레드 실행 중 앱 종료는 기존 안전장치로 차단합니다.
 - 강제 종료 후 사진은 보존되지만 세션 자동 재개 UI는 이번 범위가 아닙니다. `sessions/`의 원본/다운로드 파일을 먼저 백업하고 새 세션으로 시작하세요.
 
-실제 Live View는 **실험적 프로토타입**이며 기본값은 `"live_view_enabled": false`입니다. 기존 `capturenoaf` 촬영 경로는 그대로입니다. digiCamControl 2.1.7.0에서 설정 → Webserver → **Use web server**와 **Allow interaction via web server**를 켜고 digiCamControl을 재시작한 뒤, `config/config.json`의 `live_view_enabled`를 `true`로 바꾸면 촬영 화면에서만 `http://127.0.0.1:5513/?CMD=LiveViewWnd_Show`로 시작하고 `/liveview.jpg`를 약 5fps로 읽어 표시합니다. 촬영 화면을 떠나면 `LiveViewWnd_Hide`를 요청합니다. 인터넷이나 클라우드는 사용하지 않습니다. Webserver를 켜면 로컬 네트워크 접근 설정도 함께 점검하고, 행사 중에는 **Allow public access**를 끄세요.
+현재 프로젝트 설정은 `"live_view_enabled": true`이며, 설정 키가 없는 기존 파일에서는 기본값 `false`를 사용합니다. 기존 `capturenoaf` 촬영 경로는 그대로입니다. digiCamControl 2.1.7.0에서 설정 → Webserver → **Use web server**와 **Allow interaction via web server**를 켜고 digiCamControl을 재시작하면 촬영 화면에서만 `http://127.0.0.1:5513/?CMD=LiveViewWnd_Show`로 시작하고 `/liveview.jpg`를 약 5fps로 읽어 표시합니다. digiCamControl의 별도 Live View 창은 숨기며, 촬영 화면을 떠나면 `LiveViewWnd_Hide`를 요청합니다. 문제가 생기면 `live_view_enabled`를 `false`로 바꿔 미리보기만 끌 수 있습니다. 인터넷이나 클라우드는 사용하지 않습니다. Webserver를 켜면 로컬 네트워크 접근 설정도 함께 점검하고, 행사 중에는 **Allow public access**를 끄세요.
 
-미리보기 시작·프레임 읽기·종료 실패는 로그에만 남기고 촬영을 중단하지 않습니다. 다만 EOS 80D에서 Live View를 켠 채 기존 `capturenoaf`로 네 장을 연속 촬영할 수 있는지, 각 셔터 전후에 blackout이 얼마나 발생하는지는 아직 실기 검증 전입니다. Device Busy, 촬영 지연 또는 사진 누락이 생기면 즉시 `live_view_enabled`를 `false`로 되돌리고 기존 안정 촬영 경로를 사용하세요. 이 프로토타입은 `LiveView_Capture`로 셔터 명령을 바꾸거나 HDMI/캡처보드를 사용하지 않습니다.
+미리보기 시작·프레임 읽기·종료 실패는 로그에만 남기고 촬영을 중단하지 않습니다. EOS 80D에서 MF·`capturenoaf`·PC Only 설정으로 Live View를 보며 4장과 6장을 연속 촬영하고, 촬영 후 미리보기가 다시 갱신되는 것을 실기 확인했습니다. 다른 장비·설정에서 Device Busy, 촬영 지연 또는 사진 누락이 생기면 `live_view_enabled`를 `false`로 바꾸고 기존 촬영 경로를 사용하세요. 이 기능은 `LiveView_Capture`로 셔터 명령을 바꾸거나 HDMI/캡처보드를 사용하지 않습니다.
 
 참고: [공식 Remote Utility](https://digicamcontrol.com/doc/userguide/remoteutil), [Single Command System](https://digicamcontrol.com/doc/userguide/singlecmd). 이번 검증은 subprocess를 대체한 자동 테스트이며, 실제 EOS 80D 셔터/파일 전송을 실행했다고 간주하지 않습니다.
 

@@ -43,21 +43,21 @@
       "copy_width": 1200,
       "copy_offsets": [[0, 0]],
       "photo_slots": [
-        [52, 82, 530, 730],
-        [626, 82, 530, 730],
-        [52, 851, 530, 730],
-        [626, 851, 530, 730]
+        [60, 80, 520, 720],
+        [620, 80, 520, 720],
+        [60, 840, 520, 720],
+        [620, 840, 520, 720]
       ],
       "default_frame_id": "basic_1",
       "frames": [
         {
           "id": "basic_1",
-          "display_name": "기본 프레임 1",
+          "display_name": "블랙",
           "path": "assets/frames/grid_2x2/basic_1.png"
         },
         {
           "id": "basic_2",
-          "display_name": "기본 프레임 2",
+          "display_name": "화이트",
           "path": "assets/frames/grid_2x2/basic_2.png"
         },
         {
@@ -79,21 +79,21 @@
       "copy_width": 600,
       "copy_offsets": [[0, 0], [600, 0]],
       "photo_slots": [
-        [48, 73, 505, 360],
-        [48, 460, 505, 360],
-        [48, 847, 505, 360],
-        [48, 1234, 505, 360]
+        [50, 60, 500, 350],
+        [50, 440, 500, 350],
+        [50, 820, 500, 350],
+        [50, 1200, 500, 350]
       ],
       "default_frame_id": "basic_1",
       "frames": [
         {
           "id": "basic_1",
-          "display_name": "기본 프레임 1",
+          "display_name": "블랙",
           "path": "assets/frames/vertical_strip/basic_1.png"
         },
         {
           "id": "basic_2",
-          "display_name": "기본 프레임 2",
+          "display_name": "화이트",
           "path": "assets/frames/vertical_strip/basic_2.png"
         },
         {

@@ -23,22 +23,22 @@ def test_default_project_config_loads() -> None:
     assert config.camera_mode == raw["camera_mode"]
     assert config.live_view_enabled is raw["live_view_enabled"]
     assert config.mock_camera is (raw["camera_mode"] == "mock")
-    assert config.printer_mode == "mock"
+    assert config.printer_mode == raw.get("printer_mode", "mock")
     assert config.camera_preflight_timeout_seconds == 20
     assert config.printer_name == "Canon SELPHY CP1500"
     assert config.default_layout_id == "grid_2x2"
     assert set(config.layouts) == {"grid_2x2", "vertical_strip"}
     assert config.layout_for("grid_2x2")["photo_slots"] == [
-        [52, 82, 530, 730],
-        [626, 82, 530, 730],
-        [52, 851, 530, 730],
-        [626, 851, 530, 730],
+        [60, 80, 520, 720],
+        [620, 80, 520, 720],
+        [60, 840, 520, 720],
+        [620, 840, 520, 720],
     ]
     assert config.layout_for("vertical_strip")["photo_slots"] == [
-        [48, 73, 505, 360],
-        [48, 460, 505, 360],
-        [48, 847, 505, 360],
-        [48, 1234, 505, 360],
+        [50, 60, 500, 350],
+        [50, 440, 500, 350],
+        [50, 820, 500, 350],
+        [50, 1200, 500, 350],
     ]
     for layout_id in config.layouts:
         frames = config.frames_for(layout_id)
@@ -77,3 +77,19 @@ def test_legacy_countdown_camera_and_layout_keys_still_load(tmp_path: Path) -> N
     assert config.camera_mode == "mock"
     assert config.live_view_enabled is False
     assert config.default_layout_id == "vertical_strip"
+
+
+def test_printer_mode_loads_independently_of_project_operating_config(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "printer_modes.json"
+    layout = {
+        "photo_slots": [[10, 10 + index * 110, 100, 100] for index in range(4)]
+    }
+    for printer_mode in ("mock", "real"):
+        path.write_text(
+            json.dumps({"printer_mode": printer_mode, "layout": layout}),
+            encoding="utf-8",
+        )
+        config = load_config(path, tmp_path, load_operator_settings=False)
+        assert config.printer_mode == printer_mode

@@ -33,18 +33,51 @@ def test_all_frame_png_files_are_rgba_with_transparent_photo_slots() -> None:
                 alpha = image.getchannel("A")
                 for offset_x, offset_y in layout["copy_offsets"]:
                     for x, y, width, height in layout["photo_slots"]:
-                        # Some supplied exports retain one opaque boundary pixel;
-                        # the requested slot coordinates are still authoritative
-                        # and that boundary is intentionally overlaid on the photo.
                         slot_alpha = alpha.crop(
                             (
-                                x + offset_x + 1,
-                                y + offset_y + 1,
-                                x + offset_x + width - 1,
-                                y + offset_y + height - 1,
+                                x + offset_x,
+                                y + offset_y,
+                                x + offset_x + width,
+                                y + offset_y + height,
                             )
                         )
                         assert slot_alpha.getextrema() == (0, 0)
+
+
+def test_all_frames_place_photos_in_configured_slots(tmp_path: Path) -> None:
+    config = project_config()
+    composer = PhotoComposer(
+        (1200, 1800),
+        config.output_dpi,
+        config.jpeg_quality,
+        config.layouts,
+        config.frame_path,
+    )
+    sources = make_sources(tmp_path)
+    expected_colors = (
+        (226, 59, 59),
+        (53, 110, 226),
+        (66, 169, 91),
+        (223, 185, 50),
+    )
+
+    for layout_id in ("grid_2x2", "vertical_strip"):
+        layout = config.layout_for(layout_id)
+        for frame in config.frames_for(layout_id):
+            rendered = composer.render_image(
+                sources, layout_id, frame["id"], allow_partial=False
+            )
+            try:
+                assert rendered.size == (1200, 1800)
+                for offset_x, offset_y in layout["copy_offsets"]:
+                    for index, (x, y, width, height) in enumerate(layout["photo_slots"]):
+                        center = (
+                            x + offset_x + width // 2,
+                            y + offset_y + height // 2,
+                        )
+                        assert rendered.getpixel(center)[:3] == expected_colors[index]
+            finally:
+                rendered.close()
 
 
 def test_frame_overlay_is_applied_after_photos(tmp_path: Path) -> None:
@@ -70,7 +103,7 @@ def test_frame_overlay_is_applied_after_photos(tmp_path: Path) -> None:
         rendered.close()
 
 
-def test_configured_slot_wins_over_one_pixel_frame_export_edge(
+def test_configured_slot_includes_last_pixel(
     tmp_path: Path,
 ) -> None:
     config = project_config()
@@ -87,8 +120,8 @@ def test_configured_slot_wins_over_one_pixel_frame_export_edge(
         sources, "grid_2x2", "basic_1", allow_partial=False
     )
     try:
-        # x=581 is the final pixel in the requested first slot (x=52, w=530).
-        assert rendered.getpixel((581, 100))[:3] == (226, 59, 59)
+        # x=579 is the final pixel in the requested first slot (x=60, w=520).
+        assert rendered.getpixel((579, 100))[:3] == (226, 59, 59)
     finally:
         rendered.close()
 
