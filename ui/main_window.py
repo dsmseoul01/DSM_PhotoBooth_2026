@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import replace
 from datetime import datetime
 from io import BytesIO
@@ -73,6 +74,7 @@ class MainWindow(QMainWindow):
         self._live_view_thread: QThread | None = None
         self._live_view_worker: LiveViewWorker | None = None
         self._live_view_showing = False
+        self._last_live_view_frame_at: float | None = None
         self._camera_error = ""
         self._camera_state = CameraState.DISCONNECTED
         self._print_thread: QThread | None = None
@@ -624,6 +626,7 @@ class MainWindow(QMainWindow):
         thread.started.connect(worker.run)
         worker.prepared.connect(self._on_capture_prepared)
         worker.countdown_changed.connect(self.shooting_page.update_countdown)
+        worker.countdown_changed.connect(self._log_live_view_capture_cue)
         worker.photo_saved.connect(self._on_photo_saved)
         worker.completed.connect(self._on_capture_completed)
         worker.selection_required.connect(self._on_selection_required)
@@ -669,7 +672,25 @@ class MainWindow(QMainWindow):
     @Slot(int, str)
     def _on_photo_saved(self, number: int, path: str) -> None:
         self._logger.info("%s번째 사진 저장 확인: %s", number, path)
+        if not self.config.mock_camera and self.config.live_view_enabled:
+            self._logger.info(
+                "LiveView after capture: cut=%s, worker_running=%s, frame_age=%s",
+                number, self._live_view_showing, self._live_view_frame_age(),
+            )
         self.shooting_page.show_processing()
+
+    @Slot(int, int, int)
+    def _log_live_view_capture_cue(self, remaining: int, number: int, _total: int) -> None:
+        if remaining == 0 and not self.config.mock_camera and self.config.live_view_enabled:
+            self._logger.info(
+                "LiveView capture cue: cut=%s, worker_running=%s, frame_age=%s",
+                number, self._live_view_showing, self._live_view_frame_age(),
+            )
+
+    def _live_view_frame_age(self) -> str:
+        if self._last_live_view_frame_at is None:
+            return "no frame yet"
+        return f"{time.monotonic() - self._last_live_view_frame_at:.2f}s"
 
     @Slot(str)
     def _on_capture_completed(self, result_path: str) -> None:
@@ -954,6 +975,7 @@ class MainWindow(QMainWindow):
             self._logger.exception("Live View 시작 실패 (촬영은 계속 진행)")
         if self.config.mock_camera or not self.config.live_view_enabled:
             return
+        self._last_live_view_frame_at = None
         if self._live_view_thread is not None:
             self._logger.warning("이전 Live View 작업이 종료 중이므로 새 미리보기를 건너뜁니다")
             return
@@ -975,6 +997,7 @@ class MainWindow(QMainWindow):
     @Slot(bytes)
     def _on_live_view_frame(self, jpeg: bytes) -> None:
         if self._live_view_showing and self.stack.currentWidget() is self.shooting_page:
+            self._last_live_view_frame_at = time.monotonic()
             self.shooting_page.preview.set_live_view_frame(jpeg)
 
     @Slot(str)
@@ -988,7 +1011,10 @@ class MainWindow(QMainWindow):
             self._live_view_showing = False
 
     def _stop_live_view(self) -> None:
+        if self._live_view_thread is not None:
+            self._logger.info("LiveView stop requested: frame_age=%s", self._live_view_frame_age())
         self._live_view_showing = False
+        self._last_live_view_frame_at = None
         if self._live_view_worker is not None:
             self._live_view_worker.stop()
         self.shooting_page.preview.clear_live_view()

@@ -30,6 +30,7 @@ class FakeRemote:
             "get transfer": "Save to PC and camera",
         }
         self.capture_mode = "jpeg"
+        self.keep_transfer_setting = False
         self.downloads = []
         self.failure = None
 
@@ -41,6 +42,9 @@ class FakeRemote:
         self.commands.append(command)
         if self.failure:
             raise self.failure
+        if command.startswith("set transfer ") and not self.keep_transfer_setting:
+            transfer = command.removeprefix("set transfer ").replace("_", " ")
+            self.responses["get transfer"] = transfer
         if command.startswith(("capture ", "capturenoaf ")):
             path = Path(command.split(" ", 1)[1])
             self.downloads.append(path)
@@ -96,6 +100,7 @@ def test_factory_never_silently_falls_back():
     )
     real = create_camera(replace(base, camera_mode="real"))
     assert isinstance(real, DigiCamControlCameraController)
+    assert real.transfer_mode == base.camera_transfer_mode
     assert not real.is_connected()
     with pytest.raises(ValueError):
         create_camera(replace(base, camera_mode="invalid"))
@@ -108,9 +113,20 @@ def test_legacy_real_config_and_camera_timeout_validation(tmp_path):
     }}), encoding="utf-8")
     loaded = load_config(path, tmp_path, load_operator_settings=False)
     assert loaded.camera_mode == "real"
+    assert loaded.camera_transfer_mode == "pc_and_camera"
     assert loaded.camera_capture_timeout_seconds == 20
     path.write_text(json.dumps({"camera_file_timeout_seconds": 0}), encoding="utf-8")
     with pytest.raises(ValueError, match="camera_file_timeout_seconds"):
+        load_config(path, tmp_path, load_operator_settings=False)
+
+
+def test_camera_transfer_mode_config_validation(tmp_path):
+    path = tmp_path / "config.json"
+    layout = {"photo_slots": [[10, 10 + i * 110, 100, 100] for i in range(4)]}
+    path.write_text(json.dumps({"layout": layout, "camera_transfer_mode": "pc_only"}), encoding="utf-8")
+    assert load_config(path, tmp_path, load_operator_settings=False).camera_transfer_mode == "pc_only"
+    path.write_text(json.dumps({"layout": layout, "camera_transfer_mode": "sd_only"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="camera_transfer_mode"):
         load_config(path, tmp_path, load_operator_settings=False)
 
 
@@ -185,6 +201,31 @@ def test_preflight_before_shutter_enforces_pc_download_and_jpeg(remote):
     fake.responses["get lastcaptured"] = "-"
     with pytest.raises(CameraError, match="전송 중"):
         camera.prepare_capture()
+
+
+def test_pc_only_preflight_verifies_transfer_and_keeps_pc_original(remote, tmp_path):
+    camera, fake = remote
+    camera.transfer_mode = "pc_only"
+    camera.preflight()
+    assert camera.is_ready()
+    assert "set transfer Save_to_PC_only" in fake.commands
+    assert fake.responses["get transfer"] == "Save to PC only"
+    assert not fake.downloads
+    target = tmp_path / "session" / "original_01.jpg"
+    assert camera.capture(target) == target
+    validate_jpeg(target)
+
+
+def test_transfer_mode_mismatch_blocks_capture(remote, tmp_path):
+    camera, fake = remote
+    camera.transfer_mode = "pc_only"
+    fake.keep_transfer_setting = True
+    with pytest.raises(CameraError, match="저장 방식"):
+        camera.preflight()
+    assert not camera.is_ready()
+    assert not fake.downloads
+    with pytest.raises(CameraError, match="촬영 준비"):
+        camera.capture(tmp_path / "original_01.jpg")
 
 
 def test_preflight_waits_for_dcc_idle_state_without_firing_shutter(remote):

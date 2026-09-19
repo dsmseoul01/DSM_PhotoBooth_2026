@@ -109,7 +109,10 @@ class DigiCamControlCameraController(CameraController):
         preflight_timeout: float = 20,
         preflight_directory: Path | None = None,
         process_identity_provider: Callable[[], tuple[int, ...] | None] | None = None,
+        transfer_mode: str = "pc_and_camera",
     ) -> None:
+        if transfer_mode not in {"pc_only", "pc_and_camera"}:
+            raise ValueError("지원하지 않는 카메라 저장 방식입니다.")
         self.executable = executable
         self.command_timeout = command_timeout
         self.capture_timeout = capture_timeout
@@ -118,6 +121,7 @@ class DigiCamControlCameraController(CameraController):
         self.serial = serial
         self.recovery_timeout = recovery_timeout
         self.preflight_timeout = preflight_timeout
+        self.transfer_mode = transfer_mode
         self.preflight_directory = (
             preflight_directory.resolve() if preflight_directory is not None else None
         )
@@ -393,12 +397,19 @@ class DigiCamControlCameraController(CameraController):
                 "카메라 화질을 JPEG 단독으로 설정해 주세요. "
                 "RAW 또는 RAW+JPEG는 이번 연동에서 지원하지 않습니다."
             )
-        self._command("set transfer Save_to_PC_and_camera")
-        if self._command("get transfer") != "Save to PC and camera":
+        transfer_values = {
+            "pc_only": ("Save_to_PC_only", "Save to PC only"),
+            "pc_and_camera": ("Save_to_PC_and_camera", "Save to PC and camera"),
+        }
+        remote_value, expected_value = transfer_values[self.transfer_mode]
+        self._command(f"set transfer {remote_value}")
+        actual_value = str(self._command("get transfer")).strip()
+        if actual_value.casefold() != expected_value.casefold():
             raise TransientCameraError(
-                "PC 사진 저장 설정을 확인하지 못했습니다. "
-                "digiCamControl 전송 설정을 확인해 주세요."
+                f"카메라 저장 방식({self.transfer_mode}) 적용을 확인하지 못했습니다. "
+                f"digiCamControl 전송 설정을 확인해 주세요. 현재: {actual_value}"
             )
+        self._logger.info("카메라 저장 방식 확인: mode=%s, dcc=%s", self.transfer_mode, actual_value)
         self._command(
             "set session.useoriginalfilename false|session.lowercaseextension true|"
             "session.asksavepath false|session.downloadthumbonly false|"

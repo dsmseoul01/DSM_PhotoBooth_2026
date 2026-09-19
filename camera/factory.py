@@ -15,5 +15,6 @@ def create_camera(config: AppConfig) -> CameraController:
             config.camera_recovery_timeout_seconds,
             config.camera_preflight_timeout_seconds,
             config.project_root / "data" / "camera_preflight",
+            transfer_mode=config.camera_transfer_mode,
         )
     raise ValueError("camera_mode는 mock 또는 real이어야 합니다.")

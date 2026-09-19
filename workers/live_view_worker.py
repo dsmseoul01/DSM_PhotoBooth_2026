@@ -8,6 +8,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QImage
 
+from camera.live_view_window import hide_dcc_live_view_window
+
 
 class LiveViewWorker(QObject):
     """Read DCC's optional localhost JPEG preview, never its capture path."""
@@ -16,13 +18,19 @@ class LiveViewWorker(QObject):
     warning = Signal(str)
     finished = Signal()
 
-    def __init__(self, base_url: str = "http://127.0.0.1:5513", interval_ms: int = 200) -> None:
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:5513",
+        interval_ms: int = 200,
+        window_hider=None,
+    ) -> None:
         super().__init__()
         self.base_url = base_url.rstrip("/")
         self.interval_ms = interval_ms
         self._stop_requested = threading.Event()
         self._opener = build_opener(ProxyHandler({}))
         self._logger = logging.getLogger("dsm_photo_booth")
+        self._window_hider = window_hider or hide_dcc_live_view_window
 
     def _get(self, suffix: str, timeout: float, limit: int) -> tuple[bytes, int, str, float]:
         endpoint = self.base_url + suffix
@@ -56,15 +64,18 @@ class LiveViewWorker(QObject):
         try:
             # This runs only after capture preflight. Never use RemoteCmd or its
             # command lock for preview; a short HTTP failure must not block a shutter.
+            self._logger.info("LiveView start requested: endpoint=%s", self.base_url)
             data, status, content_type, elapsed_ms = self._get(
                 "/?CMD=LiveViewWnd_Show", 0.75, 16_384
             )
+            started = True
             self._logger.info(
                 "LiveView start: endpoint=%s/?CMD=LiveViewWnd_Show, "
                 "http_status=%s, content_type=%s, bytes=%s, elapsed_ms=%.0f",
                 self.base_url, status, content_type, len(data), elapsed_ms,
             )
-            started = True
+            hidden_window = self._window_hider()
+            self._logger.info("LiveView external window hidden: %s", hidden_window)
             failures = 0
             warned = False
             frame_number = 0
@@ -91,6 +102,11 @@ class LiveViewWorker(QObject):
                             self.base_url, frame_number, status, content_type,
                             len(frame), image.width(), image.height(), elapsed_ms,
                             interval_ms,
+                        )
+                    if failures:
+                        self._logger.info(
+                            "LiveView frame polling recovered: previous_failures=%s, frame=%s",
+                            failures, frame_number,
                         )
                     self.frame_received.emit(frame)
                     failures = 0

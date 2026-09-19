@@ -65,7 +65,8 @@ class FakeOpener:
 
 
 def test_live_view_worker_starts_reads_and_stops() -> None:
-    worker = LiveViewWorker(interval_ms=1)
+    hidden: list[bool] = []
+    worker = LiveViewWorker(interval_ms=1, window_hider=lambda: hidden.append(True) or "hidden")
     opener = FakeOpener()
     worker._opener = opener
     frames: list[bytes] = []
@@ -74,6 +75,7 @@ def test_live_view_worker_starts_reads_and_stops() -> None:
     worker.finished.connect(lambda: finished.append(True))
     worker.run()
     assert len(frames) == 1
+    assert hidden == [True]
     assert finished == [True]
     assert [path.rsplit("/", 1)[-1] for path in opener.paths] == [
         "?CMD=LiveViewWnd_Show", "liveview.jpg", "?CMD=LiveViewWnd_Hide"
@@ -81,7 +83,7 @@ def test_live_view_worker_starts_reads_and_stops() -> None:
 
 
 def test_live_view_accepts_realistic_html_command_response() -> None:
-    worker = LiveViewWorker(interval_ms=1)
+    worker = LiveViewWorker(interval_ms=1, window_hider=lambda: "hidden")
     opener = FakeOpener()
     opener.command_payload = b"<html>" + b"x" * 4875 + b"</html>"
     worker._opener = opener
@@ -93,7 +95,7 @@ def test_live_view_accepts_realistic_html_command_response() -> None:
 
 
 def test_live_view_start_failure_does_not_raise_or_issue_capture() -> None:
-    worker = LiveViewWorker(interval_ms=1)
+    worker = LiveViewWorker(interval_ms=1, window_hider=lambda: "hidden")
     opener = FakeOpener(fail_on="LiveViewWnd_Show")
     worker._opener = opener
     warnings: list[str] = []
@@ -108,7 +110,7 @@ def test_live_view_start_failure_does_not_raise_or_issue_capture() -> None:
 
 
 def test_live_view_frame_failure_stops_without_capture_command() -> None:
-    worker = LiveViewWorker(interval_ms=1)
+    worker = LiveViewWorker(interval_ms=1, window_hider=lambda: "hidden")
     opener = FakeOpener(fail_on="liveview.jpg")
     opener.stop_after_failures = 6
     opener.worker = worker
@@ -120,6 +122,22 @@ def test_live_view_frame_failure_stops_without_capture_command() -> None:
     assert sum(path.endswith("/liveview.jpg") for path in opener.paths) == 6
     assert opener.paths[-1].endswith("LiveViewWnd_Hide")
     assert all("capture" not in path.lower() for path in opener.paths)
+
+
+def test_window_hide_failure_stops_preview_without_capture() -> None:
+    def fail_hide() -> str:
+        raise OSError("window not found")
+
+    worker = LiveViewWorker(interval_ms=1, window_hider=fail_hide)
+    opener = FakeOpener()
+    worker._opener = opener
+    warnings: list[str] = []
+    worker.warning.connect(warnings.append)
+    worker.run()
+    assert len(warnings) == 1
+    assert [path.rsplit("/", 1)[-1] for path in opener.paths] == [
+        "?CMD=LiveViewWnd_Show", "?CMD=LiveViewWnd_Hide"
+    ]
 
 
 def test_mock_capture_survives_live_view_failure(tmp_path: Path) -> None:

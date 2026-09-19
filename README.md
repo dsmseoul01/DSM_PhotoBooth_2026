@@ -86,6 +86,7 @@ sessions/20260916_180501_a1b2c3/
 - `operator_settings_path`: 관리자 화면에서 저장한 운영값 파일입니다. 기본값은 `config/operator_settings.json`입니다.
 - `contact_database_path`: 사진 전달 신청을 저장하는 SQLite 파일입니다. 기본값은 `data/contact_requests.sqlite3`입니다.
 - `camera_mode`: `mock` 또는 digiCamControl 실제 촬영용 `real`
+- `camera_transfer_mode`: real 촬영 저장 방식. `pc_only`(PC 전용) 또는 `pc_and_camera`(PC+SD 카드). 기존 설정 파일에 키가 없으면 종전처럼 `pc_and_camera`를 사용합니다.
 - `printer_mode`: `mock` 또는 Windows 실제 인쇄용 `real`
 - `printer_name`: real 모드에서 사용할 Windows 프린터 이름(기본 `Canon SELPHY CP1500`)
 
@@ -150,7 +151,7 @@ pytest -q
 #### 지금 연결된 EOS 80D 테스트 순서
 
 1. DSM Photo Booth를 종료하고 EOS Utility(트레이 포함), Windows 사진 가져오기 등 다른 카메라 프로그램을 닫습니다.
-2. EOS 80D 전원을 켜고 Wi-Fi/NFC를 끈 뒤 USB로 직접 연결합니다. 충전된 배터리/전원 공급과 여유 있는 SD 카드를 준비합니다. 이 경로는 **PC와 카메라 양쪽 저장**을 사용하므로 SD 카드가 필요합니다.
+2. EOS 80D 전원을 켜고 Wi-Fi/NFC를 끈 뒤 USB로 직접 연결합니다. 충전된 배터리/전원 공급과 여유 있는 SD 카드를 준비합니다. 행사 설정은 **PC 전용 저장**으로 지정할 수 있지만, EOS 80D에서 실제로 SD 카드 사용 없이 연속 촬영되는지는 실기 검증 전까지 단정하지 마세요.
 3. 카메라 화질을 **JPEG 단독(예: Large/Fine)**으로 설정합니다. RAW/RAW+JPEG는 지원하지 않습니다. 행사 고정 초점 사용 시 먼저 초점을 맞춘 뒤 렌즈 MF로 고정하고 아래 `camera_autofocus`를 `false`로 설정할 수 있습니다. AF에서는 실제 셔터 시점이 초점 확보 시간만큼 늦어질 수 있습니다.
 4. digiCamControl에서 EOS 80D가 표시되고 선택되는지 확인합니다. digiCamControl과 DSM Photo Booth의 실행 순서는 무관하며 별도의 시험 촬영도 필요하지 않습니다. 앱을 먼저 실행했다면 digiCamControl에서 EOS 80D 인식을 확인한 뒤 앱 홈의 `카메라 다시 확인`을 누르세요. 다른 촬영 소프트웨어는 함께 실행하지 않습니다. DSM 전용 기본 세션을 사용하고 카메라별 별도 세션 연결은 해제합니다. Auto Export/자동 인쇄/이미지 변환 플러그인은 꺼 두세요. 카메라 자동 전원 OFF도 행사 중 꺼 두는 것을 권장합니다.
 5. `config/config.json`의 아래 항목만 조정합니다. 프린터까지 동시에 시험할 필요는 없으므로 `printer_mode`는 `mock`으로 둡니다.
@@ -164,10 +165,11 @@ pytest -q
    "camera_file_timeout_seconds": 30,
    "camera_recovery_timeout_seconds": 20,
    "camera_preflight_timeout_seconds": 20,
-   "camera_autofocus": true
+   "camera_autofocus": true,
+   "camera_transfer_mode": "pc_only"
    ```
 
-   경로는 실제 설치 위치에 맞추세요. 실행 파일 이름은 반드시 **CameraControlRemoteCmd.exe**입니다. 한 대만 연결하면 시리얼은 빈 문자열로 둡니다. 여러 대일 때만 DCC에 표시되는 숫자 시리얼을 지정합니다. 타임아웃은 1~300초 범위입니다. 기존 설정에 위 항목이 없으면 코드의 기본값을 사용합니다. 잘못된 mode나 연결 실패를 mock으로 숨기지 않습니다.
+   경로는 실제 설치 위치에 맞추세요. 실행 파일 이름은 반드시 **CameraControlRemoteCmd.exe**입니다. 한 대만 연결하면 시리얼은 빈 문자열로 둡니다. 여러 대일 때만 DCC에 표시되는 숫자 시리얼을 지정합니다. 타임아웃은 1~300초 범위입니다. `camera_transfer_mode`는 `pc_only` 또는 `pc_and_camera`만 허용하며, 키가 없으면 이전 버전과 호환되도록 `pc_and_camera`입니다. 현재 프로젝트 설정 파일은 행사 시험을 위해 `pc_only`로 지정했습니다. 잘못된 mode나 연결 실패를 mock으로 숨기지 않습니다.
 
 6. 프로젝트에서 `.\.venv\Scripts\python.exe main.py`를 실행합니다. 앱 초기화 과정에서는 셔터를 누르지 않습니다. digiCamControl이 이미 준비되어 있으면 홈 하단 상태가 `카메라 · 준비 중...`에서 `카메라 · 연결됨`으로 바뀝니다. 앱을 먼저 실행해 오류가 표시된 경우에도 digiCamControl을 실행하고 EOS 80D 인식을 확인한 뒤 `카메라 다시 확인`을 누르면 앱 재실행 없이 복구됩니다. 준비 전에는 화면을 눌러도 촬영 흐름에 들어가지 않습니다. 카메라 이름/시리얼, DCC 프로세스 ID와 readiness/preflight 단계별 시간은 로그에 남깁니다.
 7. 화면 터치 → 레이아웃 선택 → 촬영을 시작합니다. 첫 촬영/이후 촬영 카운트다운은 기존 관리자 설정을 그대로 사용합니다. 촬영 세션 직전에도 같은 비촬영 preflight를 다시 수행하여 앱 시작 후 발생한 USB·전원 변경을 확인합니다. 각 셔터 명령은 0 표시 직후 실행합니다. 앱 사용 중에는 DCC나 카메라 본체에서 별도로 셔터를 누르거나 저장 설정을 바꾸지 마세요.
@@ -177,7 +179,7 @@ pytest -q
 #### 저장 검증과 복구
 
 - 앱 시작 상태 확인은 `list cameras`, `get camera`, 카메라 모델과 `lastcaptured` 유휴 상태만 확인합니다. 전송·세션 설정을 반복 변경하거나 셔터를 누르지 않습니다. EOS 80D가 정상 인식된 digiCamControl에 빠르게 연결하기 위한 최소 readiness 검사입니다.
-- 실제 사용자 촬영을 시작할 때에만 기존 비촬영 preflight를 한 번 수행합니다. JPEG 설정과 PC+카메라 저장을 확인하고, 원본 파일명 사용 OFF, 저장 위치 질문 OFF, 썸네일만 다운로드 OFF, 전송 후 SD 원본 삭제 OFF를 설정합니다. `data/camera_preflight/`은 쓰기 권한 및 DCC 세션/다운로드 경로 초기화에만 사용하며 자동 촬영 사진을 만들지 않습니다.
+- 실제 사용자 촬영을 시작할 때에만 기존 비촬영 preflight를 한 번 수행합니다. JPEG 설정과 선택한 저장 방식(`pc_only` 또는 `pc_and_camera`)을 digiCamControl에 적용한 뒤 `get transfer`로 확인합니다. 응답이 설정값과 다르면 셔터를 누르지 않습니다. 원본 파일명 사용 OFF, 저장 위치 질문 OFF, 썸네일만 다운로드 OFF, 전송 후 SD 원본 삭제 OFF 설정은 유지합니다. `data/camera_preflight/`은 쓰기 권한 및 DCC 세션/다운로드 경로 초기화에만 사용하며 자동 촬영 사진을 만들지 않습니다.
 - `lastcaptured`가 `-`이면 임의의 긴 대기 대신 `camera_preflight_timeout_seconds` 동안 상태를 반복 확인합니다. 제한 시간 안에 유휴 상태가 되지 않으면 시작 버튼을 활성화하지 않고 `카메라 다시 확인`으로 상태 확인을 다시 실행할 수 있습니다. 사용자 촬영 직전 preflight 로그에는 연결·유휴 대기·설정 단계별 시간이 기록되며 `shutter=false`로 표시합니다.
 - real 카메라 상태는 `INITIALIZING → READY` 또는 `INITIALIZING → ERROR`로 관리합니다. 초기화 중의 일시적인 RemoteCmd·모델 조회·busy 오류는 화면에 즉시 노출하지 않고 최대 8회, 전체 약 30초 기준으로 재시도합니다. 실행 파일 누락이나 잘못된 설정처럼 재시도로 해결되지 않는 오류는 즉시 `ERROR`가 됩니다.
 - `ERROR`가 된 뒤에는 자동 상태 확인으로 `준비 중`과 `오류`를 반복하지 않습니다. 원인을 해결한 다음 홈 화면의 `카메라 다시 확인`을 눌러야 새 초기화 사이클이 시작됩니다. 카메라 작업 스레드는 한 번에 하나만 실행하며 상태 확인과 촬영 명령은 같은 controller lock을 사용해 직렬화합니다.
