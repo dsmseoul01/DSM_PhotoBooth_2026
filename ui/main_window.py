@@ -52,6 +52,7 @@ from workers.capture_worker import CaptureWorker
 from workers.camera_status_worker import CameraStatusWorker
 from workers.compose_worker import ComposeWorker
 from workers.frame_preview_worker import FramePreviewWorker
+from workers.live_view_worker import LiveViewWorker
 from workers.print_worker import PrintWorker
 
 
@@ -69,6 +70,9 @@ class MainWindow(QMainWindow):
         self._worker: CaptureWorker | None = None
         self._camera_thread: QThread | None = None
         self._camera_worker: CameraStatusWorker | None = None
+        self._live_view_thread: QThread | None = None
+        self._live_view_worker: LiveViewWorker | None = None
+        self._live_view_showing = False
         self._camera_error = ""
         self._camera_state = CameraState.DISCONNECTED
         self._print_thread: QThread | None = None
@@ -948,8 +952,46 @@ class MainWindow(QMainWindow):
             self._camera.start_live_view()
         except Exception:
             self._logger.exception("Live View 시작 실패 (촬영은 계속 진행)")
+        if self.config.mock_camera or not self.config.live_view_enabled:
+            return
+        if self._live_view_thread is not None:
+            self._logger.warning("이전 Live View 작업이 종료 중이므로 새 미리보기를 건너뜁니다")
+            return
+        thread = QThread(self)
+        worker = LiveViewWorker()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.frame_received.connect(self._on_live_view_frame)
+        worker.warning.connect(self._on_live_view_warning)
+        worker.finished.connect(thread.quit, Qt.ConnectionType.DirectConnection)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(lambda: self._on_live_view_thread_finished(thread))
+        thread.finished.connect(thread.deleteLater)
+        self._live_view_thread = thread
+        self._live_view_worker = worker
+        self._live_view_showing = True
+        thread.start()
+
+    @Slot(bytes)
+    def _on_live_view_frame(self, jpeg: bytes) -> None:
+        if self._live_view_showing and self.stack.currentWidget() is self.shooting_page:
+            self.shooting_page.preview.set_live_view_frame(jpeg)
+
+    @Slot(str)
+    def _on_live_view_warning(self, message: str) -> None:
+        self._logger.warning("%s", message)
+
+    def _on_live_view_thread_finished(self, thread: QThread) -> None:
+        if self._live_view_thread is thread:
+            self._live_view_thread = None
+            self._live_view_worker = None
+            self._live_view_showing = False
 
     def _stop_live_view(self) -> None:
+        self._live_view_showing = False
+        if self._live_view_worker is not None:
+            self._live_view_worker.stop()
+        self.shooting_page.preview.clear_live_view()
         try:
             self._camera.stop_live_view()
         except Exception:
@@ -1134,6 +1176,12 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self._stop_live_view()
+        if self._live_view_thread is not None:
+            self._live_view_thread.quit()
+            if not self._live_view_thread.wait(2500):
+                self._logger.error("Live View 작업이 제한 시간 안에 종료되지 않음")
+                event.ignore()
+                return
         self._camera.disconnect()
         self._camera_state = CameraState.DISCONNECTED
         self._printer.disconnect()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -20,10 +21,31 @@ class AspectRatioPreview(QWidget):
         self.preview = QFrame(self)
         self.preview.setObjectName("preview")
         preview_layout = QVBoxLayout(self.preview)
-        label = QLabel("CAMERA PREVIEW")
-        label.setObjectName("previewPlaceholder")
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        preview_layout.addWidget(label)
+        self.label = QLabel("CAMERA PREVIEW")
+        self.label.setObjectName("previewPlaceholder")
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview_layout.addWidget(self.label)
+        self._live_pixmap: QPixmap | None = None
+
+    def set_live_view_frame(self, jpeg: bytes) -> None:
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(jpeg, "JPEG"):
+            return
+        self._live_pixmap = pixmap
+        self._render_frame()
+
+    def clear_live_view(self) -> None:
+        self._live_pixmap = None
+        self.label.clear()
+        self.label.setText("CAMERA PREVIEW")
+
+    def _render_frame(self) -> None:
+        if self._live_pixmap is None:
+            return
+        self.label.setPixmap(self._live_pixmap.scaled(
+            self.label.size(), Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ))
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(900, 600)
@@ -40,6 +62,7 @@ class AspectRatioPreview(QWidget):
             width,
             height,
         )
+        self._render_frame()
         super().resizeEvent(event)
 
 

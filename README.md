@@ -190,7 +190,9 @@ pytest -q
 - 촬영 중 `처음으로`는 안전 지점까지 기다린 뒤 복귀합니다. 이미 DCC 내부에서 진행 중인 셔터/전송은 안전하게 강제 중단할 수 없으므로 최장 `camera_capture_timeout_seconds`까지 걸릴 수 있습니다. 기본값은 20초입니다. 촬영/연결 확인 스레드 실행 중 앱 종료는 기존 안전장치로 차단합니다.
 - 강제 종료 후 사진은 보존되지만 세션 자동 재개 UI는 이번 범위가 아닙니다. `sessions/`의 원본/다운로드 파일을 먼저 백업하고 새 세션으로 시작하세요.
 
-실제 Live View는 **미구현**입니다. `start_live_view()/stop_live_view()` 인터페이스와 화면 전환 lifecycle은 유지하지만 real 어댑터는 안전한 no-op입니다. Remote Utility의 Live View 명령은 별도 DCC 창 제어이며, PySide6 스트림 표시와 안정적인 셔터 동시 사용은 별도 검증이 필요합니다. 실제 촬영 안정성 확인 후 DCC 프리뷰 스트림 또는 EDSDK 어댑터를 검토합니다.
+실제 Live View는 **실험적 프로토타입**이며 기본값은 `"live_view_enabled": false`입니다. 기존 `capturenoaf` 촬영 경로는 그대로입니다. digiCamControl 2.1.7.0에서 설정 → Webserver → **Use web server**와 **Allow interaction via web server**를 켜고 digiCamControl을 재시작한 뒤, `config/config.json`의 `live_view_enabled`를 `true`로 바꾸면 촬영 화면에서만 `http://127.0.0.1:5513/?CMD=LiveViewWnd_Show`로 시작하고 `/liveview.jpg`를 약 5fps로 읽어 표시합니다. 촬영 화면을 떠나면 `LiveViewWnd_Hide`를 요청합니다. 인터넷이나 클라우드는 사용하지 않습니다. Webserver를 켜면 로컬 네트워크 접근 설정도 함께 점검하고, 행사 중에는 **Allow public access**를 끄세요.
+
+미리보기 시작·프레임 읽기·종료 실패는 로그에만 남기고 촬영을 중단하지 않습니다. 다만 EOS 80D에서 Live View를 켠 채 기존 `capturenoaf`로 네 장을 연속 촬영할 수 있는지, 각 셔터 전후에 blackout이 얼마나 발생하는지는 아직 실기 검증 전입니다. Device Busy, 촬영 지연 또는 사진 누락이 생기면 즉시 `live_view_enabled`를 `false`로 되돌리고 기존 안정 촬영 경로를 사용하세요. 이 프로토타입은 `LiveView_Capture`로 셔터 명령을 바꾸거나 HDMI/캡처보드를 사용하지 않습니다.
 
 참고: [공식 Remote Utility](https://digicamcontrol.com/doc/userguide/remoteutil), [Single Command System](https://digicamcontrol.com/doc/userguide/singlecmd). 이번 검증은 subprocess를 대체한 자동 테스트이며, 실제 EOS 80D 셔터/파일 전송을 실행했다고 간주하지 않습니다.
 

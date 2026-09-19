@@ -47,6 +47,7 @@ class AppConfig:
     camera_recovery_timeout_seconds: float = 20
     camera_preflight_timeout_seconds: float = 20
     camera_autofocus: bool = True
+    live_view_enabled: bool = False
 
     @property
     def countdown_start(self) -> int:
@@ -148,6 +149,8 @@ def load_config(
         camera_timeouts[key] = value
     if not isinstance(data.get("camera_autofocus", True), bool):
         raise ValueError("camera_autofocus는 true 또는 false여야 합니다.")
+    if not isinstance(data.get("live_view_enabled", False), bool):
+        raise ValueError("live_view_enabled는 true 또는 false여야 합니다.")
     if not layouts:
         legacy_layout = dict(data.get("layout", {}))
         layouts = {"vertical_strip": legacy_layout}
@@ -251,5 +254,6 @@ def load_config(
             "C:/Program Files (x86)/digiCamControl/CameraControlRemoteCmd.exe")),
         digicamcontrol_serial=str(data.get("digicamcontrol_serial", "")).strip(),
         camera_autofocus=data.get("camera_autofocus", True),
+        live_view_enabled=data.get("live_view_enabled", False),
         **camera_timeouts,
     )

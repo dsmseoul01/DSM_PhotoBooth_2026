@@ -21,6 +21,7 @@ def test_default_project_config_loads() -> None:
     assert config.output_width == 1200
     assert config.output_height == 1800
     assert config.camera_mode == raw["camera_mode"]
+    assert config.live_view_enabled is raw["live_view_enabled"]
     assert config.mock_camera is (raw["camera_mode"] == "mock")
     assert config.printer_mode == "mock"
     assert config.camera_preflight_timeout_seconds == 20
@@ -74,4 +75,5 @@ def test_legacy_countdown_camera_and_layout_keys_still_load(tmp_path: Path) -> N
     assert config.countdown_seconds == 5
     assert config.first_countdown_seconds == 5
     assert config.camera_mode == "mock"
+    assert config.live_view_enabled is False
     assert config.default_layout_id == "vertical_strip"
