@@ -89,7 +89,7 @@ sessions/20260916_180501_a1b2c3/
 - `printer_mode`: `mock` 또는 Windows 실제 인쇄용 `real`
 - `printer_name`: real 모드에서 사용할 Windows 프린터 이름(기본 `Canon SELPHY CP1500`)
 
-SELPHY 실제 인쇄를 시험할 때는 Windows에 CP1500 드라이버를 설치하고 USB로 연결한 뒤 `printer_mode`를 `real`로 변경합니다. 먼저 Windows 프린터 설정에서 4x6/Postcard 테스트 페이지를 출력한 후, 앱에서 1장만 인쇄해 방향·여백·색상을 확인하세요.
+SELPHY 실제 인쇄를 시험할 때는 Windows에 CP1500 드라이버를 설치하고 USB로 연결한 뒤 `printer_mode`를 `real`로 변경합니다. Windows의 해당 프린터 **인쇄 기본 설정**에서 Postcard 용지, 무테(Borderless), 추가 크기 조정 없음(100%/None)을 선택하세요. 무테는 드라이버 전용 설정이므로 앱에서 검증되지 않은 private DEVMODE 값을 강제하지 않습니다. 앱은 Postcard·방향·100%를 요청하고, 드라이버가 보고한 실제 출력 가능 영역 안에 `result.jpg` 전체를 비율 유지하여 배치합니다. 먼저 Windows 테스트 인쇄 후 앱에서 1장만 출력해 여백·잘림·방향을 확인하세요. `logs/`의 `Windows print device` 및 `Windows print placement` 항목에서 용지·해상도·출력 영역·최종 좌표를 확인할 수 있습니다. 일부 드라이버의 Japanese Postcard는 100×148 mm로 1200×1800 이미지의 정확한 2:3 비율과 약간 다르므로, 비율 유지와 가장자리 무여백을 동시에 보장할 수 없는 경우가 있습니다.
 - `mock_capture_delay_ms`, `mock_print_delay_ms`: 개발 장치의 처리 지연입니다.
 - `output_width`, `output_height`, `output_dpi`: 결과 이미지 규격입니다.
 - `session_directory`, `logs_directory`: 프로젝트 기준 또는 절대 경로를 사용할 수 있습니다.

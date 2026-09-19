@@ -1,12 +1,44 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageWin
 
 from printer.base import PrinterController, PrinterError
+
+
+@dataclass(frozen=True)
+class PrintPlacement:
+    target: tuple[int, int, int, int]
+    destination: tuple[int, int, int, int]
+    scale: float
+
+
+def fit_image_to_rectangle(
+    image_size: tuple[int, int], target: tuple[int, int, int, int]
+) -> PrintPlacement:
+    """Contain an image in a GDI printable-area rectangle without cropping."""
+    image_width, image_height = image_size
+    left, top, right, bottom = target
+    target_width, target_height = right - left, bottom - top
+    if min(image_width, image_height, target_width, target_height) <= 0:
+        raise PrinterError("인쇄 이미지 또는 프린터 출력 영역의 크기가 올바르지 않습니다.")
+    scale = min(target_width / image_width, target_height / image_height)
+    draw_width = max(1, min(target_width, math.floor(image_width * scale + 1e-9)))
+    draw_height = max(1, min(target_height, math.floor(image_height * scale + 1e-9)))
+    draw_left = left + (target_width - draw_width) // 2
+    draw_top = top + (target_height - draw_height) // 2
+    return PrintPlacement(
+        target, (draw_left, draw_top, draw_left + draw_width, draw_top + draw_height), scale
+    )
+
+
+def image_is_landscape(image_size: tuple[int, int]) -> bool:
+    return image_size[0] > image_size[1]
 
 
 class WindowsPrinterController(PrinterController):
@@ -96,28 +128,94 @@ class WindowsPrinterController(PrinterController):
         handle = win32print.OpenPrinter(self.printer_name)
         dc = None
         try:
-            devmode = win32print.GetPrinter(handle, 2)["pDevMode"]
-            devmode.Orientation = win32con.DMORIENT_PORTRAIT
-            devmode.PaperSize = win32con.DMPAPER_JAPANESE_POSTCARD
-            dc_handle = win32gui.CreateDC("WINSPOOL", self.printer_name, devmode)
-            dc = win32ui.CreateDCFromHandle(dc_handle)
-            width = dc.GetDeviceCaps(win32con.HORZRES)
-            height = dc.GetDeviceCaps(win32con.VERTRES)
             with Image.open(image_path) as source:
                 image = source.convert("RGB")
-                scale = min(width / image.width, height / image.height)
-                draw_width = max(1, round(image.width * scale))
-                draw_height = max(1, round(image.height * scale))
-                left = (width - draw_width) // 2
-                top = (height - draw_height) // 2
+                printer_info = win32print.GetPrinter(handle, 2)
+                devmode = printer_info["pDevMode"]
+                if devmode is None:
+                    raise PrinterError("프린터의 용지 설정을 읽을 수 없습니다.")
+                port = printer_info["pPortName"]
+                paper_ids = win32print.DeviceCapabilities(
+                    self.printer_name, port, win32con.DC_PAPERS
+                )
+                paper_names = win32print.DeviceCapabilities(
+                    self.printer_name, port, win32con.DC_PAPERNAMES
+                )
+                supported_papers = dict(zip(paper_ids, paper_names))
+                postcard_id = win32con.DMPAPER_JAPANESE_POSTCARD
+                if postcard_id not in supported_papers:
+                    raise PrinterError(
+                        "CP1500에서 Postcard 용지를 찾지 못했습니다. "
+                        "Windows 프린터 드라이버와 용지 설정을 확인해 주세요."
+                    )
+                devmode.PaperSize = postcard_id
+                devmode.Orientation = (
+                    win32con.DMORIENT_LANDSCAPE
+                    if image_is_landscape(image.size) else win32con.DMORIENT_PORTRAIT
+                )
+                # GDI places our bitmap once per page. Suppress any second
+                # DEVMODE percentage/copies transform; driver PrintTicket
+                # Borderless remains an operator-selected driver preference.
+                devmode.Scale = 100
+                devmode.Copies = 1
+                devmode.Fields |= (
+                    win32con.DM_PAPERSIZE | win32con.DM_ORIENTATION
+                    | win32con.DM_SCALE | win32con.DM_COPIES
+                )
+                validated = win32print.DocumentProperties(
+                    0, handle, self.printer_name, devmode, devmode,
+                    win32con.DM_IN_BUFFER | win32con.DM_OUT_BUFFER,
+                )
+                if validated != 1:
+                    raise PrinterError("프린터가 Postcard 용지·방향 설정을 적용하지 못했습니다.")
+                if devmode.PaperSize != postcard_id or devmode.Scale != 100:
+                    raise PrinterError("프린터가 Postcard/100% 설정을 변경했습니다. 인쇄를 중단합니다.")
+
+                dc_handle = win32gui.CreateDC("WINSPOOL", self.printer_name, devmode)
+                dc = win32ui.CreateDCFromHandle(dc_handle)
+                caps = {
+                    name: dc.GetDeviceCaps(getattr(win32con, name))
+                    for name in (
+                        "LOGPIXELSX", "LOGPIXELSY", "PHYSICALWIDTH",
+                        "PHYSICALHEIGHT", "HORZRES", "VERTRES",
+                        "PHYSICALOFFSETX", "PHYSICALOFFSETY",
+                    )
+                }
+                # GDI's (0, 0) is the printable-area origin, not the physical
+                # sheet origin. PHYSICALOFFSET* describes the difference and
+                # must not be added to Dib.draw's destination coordinates.
+                placement = fit_image_to_rectangle(
+                    image.size, (0, 0, caps["HORZRES"], caps["VERTRES"])
+                )
+                dest = placement.destination
+                self._logger.info(
+                    "Windows print device: printer=%s, paper_name=%s, paper_id=%s, "
+                    "orientation=%s, copies=%s, devmode_scale=%s, "
+                    "image_px=%sx%s, image_dpi=%s, caps=%s",
+                    self.printer_name, supported_papers[devmode.PaperSize],
+                    devmode.PaperSize, devmode.Orientation, copies, devmode.Scale,
+                    image.width, image.height, source.info.get("dpi"), caps,
+                )
+                self._logger.info(
+                    "Windows print placement: target=%s, scale=%.8f, "
+                    "scaled_width=%s, scaled_height=%s, destination_x=%s, "
+                    "destination_y=%s, destination_width=%s, destination_height=%s",
+                    placement.target, placement.scale, dest[2] - dest[0],
+                    dest[3] - dest[1], dest[0], dest[1],
+                    dest[2] - dest[0], dest[3] - dest[1],
+                )
+                if (caps["HORZRES"] < caps["PHYSICALWIDTH"]
+                        or caps["VERTRES"] < caps["PHYSICALHEIGHT"]):
+                    self._logger.warning(
+                        "프린터가 비출력 영역을 보고했습니다. Windows CP1500 인쇄 "
+                        "기본 설정의 Borderless/무테를 확인해 주세요. "
+                        "앱은 임의 확대를 적용하지 않습니다."
+                    )
                 dib = ImageWin.Dib(image)
                 dc.StartDoc("DSM PHOTO BOOTH")
                 for _ in range(copies):
                     dc.StartPage()
-                    dib.draw(
-                        dc.GetHandleOutput(),
-                        (left, top, left + draw_width, top + draw_height),
-                    )
+                    dib.draw(dc.GetHandleOutput(), dest)
                     dc.EndPage()
                 dc.EndDoc()
         finally:
