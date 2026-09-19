@@ -2,9 +2,27 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+class ResultPreviewLabel(QLabel):
+    """Keeps a portrait print-sized visual weight without stretching its image."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(500, 750)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(280, 420)
 
 
 class ResultPage(QWidget):
@@ -21,20 +39,38 @@ class ResultPage(QWidget):
         self.total_printed_copies = 0
         self._actions_enabled = True
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(80, 30, 80, 40)
-        layout.setSpacing(18)
+        layout.setContentsMargins(64, 30, 64, 38)
+        layout.setSpacing(20)
 
         title = QLabel("사진 완성!")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview = QLabel("결과 이미지")
+        self.preview = ResultPreviewLabel("결과 이미지")
         self.preview.setObjectName("resultPreview")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(320, 420)
+        self.preview.setMinimumSize(280, 420)
+        self.preview.setMaximumSize(500, 750)
+        self.preview.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        self.cut_guide_label = QLabel("가운데를 잘라 사용해 주세요.")
+        self.cut_guide_label.setObjectName("cutGuide")
+        self.cut_guide_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cut_guide_label.hide()
+
+        preview_column = QVBoxLayout()
+        preview_column.setContentsMargins(0, 0, 0, 0)
+        preview_column.setSpacing(12)
+        preview_column.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview_column.addStretch(1)
+        preview_column.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignCenter)
+        preview_column.addWidget(self.cut_guide_label)
+        preview_column.addStretch(1)
 
         self.status_label = QLabel("사진이 안전하게 저장되었습니다")
-        self.status_label.setObjectName("subtitle")
+        self.status_label.setObjectName("resultSavedStatus")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_label.setWordWrap(True)
         self.print_status = QLabel()
         self.print_status.setObjectName("printStatus")
         self.print_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -43,9 +79,11 @@ class ResultPage(QWidget):
         self.delivery_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         copy_controls = QHBoxLayout()
+        copy_controls.setSpacing(14)
         copy_controls.addStretch(1)
         copy_title = QLabel("인쇄 매수")
         copy_title.setObjectName("copyTitle")
+        copy_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.minus_button = QPushButton("−")
         self.minus_button.setObjectName("copyButton")
         self.minus_button.clicked.connect(self.decrease_copies)
@@ -55,8 +93,6 @@ class ResultPage(QWidget):
         self.plus_button = QPushButton("+")
         self.plus_button.setObjectName("copyButton")
         self.plus_button.clicked.connect(self.increase_copies)
-        copy_controls.addWidget(copy_title)
-        copy_controls.addSpacing(12)
         copy_controls.addWidget(self.minus_button)
         copy_controls.addWidget(self.copy_count_label)
         copy_controls.addWidget(self.plus_button)
@@ -70,7 +106,17 @@ class ResultPage(QWidget):
         receive_actions.addWidget(self.receive_button)
         receive_actions.addStretch(1)
 
+        print_panel = QFrame()
+        print_panel.setObjectName("resultPrintPanel")
+        print_layout = QVBoxLayout(print_panel)
+        print_layout.setContentsMargins(28, 24, 28, 22)
+        print_layout.setSpacing(14)
+        print_layout.addWidget(copy_title)
+        print_layout.addLayout(copy_controls)
+        print_layout.addWidget(self.print_status)
+
         buttons = QHBoxLayout()
+        buttons.setSpacing(16)
         self.retake_button = QPushButton("처음으로")
         self.retake_button.setObjectName("secondary")
         self.retake_button.clicked.connect(self.retake_requested)
@@ -79,14 +125,34 @@ class ResultPage(QWidget):
         buttons.addWidget(self.retake_button)
         buttons.addWidget(self.print_button)
 
+        action_panel = QFrame()
+        action_panel.setObjectName("resultActionPanel")
+        action_panel.setMinimumWidth(360)
+        action_panel.setMaximumWidth(620)
+        action_panel.setMinimumHeight(620)
+        action_panel.setMaximumHeight(810)
+        action_panel.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+        )
+        action_layout = QVBoxLayout(action_panel)
+        action_layout.setContentsMargins(38, 34, 38, 34)
+        action_layout.setSpacing(0)
+        action_layout.addWidget(self.status_label)
+        action_layout.addSpacing(22)
+        action_layout.addLayout(receive_actions)
+        action_layout.addWidget(self.delivery_status)
+        action_layout.addSpacing(48)
+        action_layout.addWidget(print_panel)
+        action_layout.addStretch(1)
+        action_layout.addLayout(buttons)
+
+        body = QHBoxLayout()
+        body.setSpacing(46)
+        body.addLayout(preview_column, 6)
+        body.addWidget(action_panel, 4, Qt.AlignmentFlag.AlignVCenter)
+
         layout.addWidget(title)
-        layout.addWidget(self.preview, 1)
-        layout.addWidget(self.status_label)
-        layout.addLayout(receive_actions)
-        layout.addLayout(copy_controls)
-        layout.addWidget(self.print_status)
-        layout.addWidget(self.delivery_status)
-        layout.addLayout(buttons)
+        layout.addLayout(body, 1)
         self._update_copy_controls()
 
     def reset(self) -> None:
@@ -94,6 +160,7 @@ class ResultPage(QWidget):
         self._result_path = None
         self.preview.setPixmap(QPixmap())
         self.preview.setText("결과 이미지")
+        self.cut_guide_label.hide()
         self.status_label.setText("사진이 안전하게 저장되었습니다")
         self.print_status.clear()
         self.delivery_status.clear()
@@ -102,11 +169,14 @@ class ResultPage(QWidget):
         self._set_print_button_mode(False)
         self.set_actions_enabled(True)
 
-    def set_result(self, path: Path, layout_name: str) -> None:
+    def set_result(
+        self, path: Path, layout_name: str, layout_id: str | None = None
+    ) -> None:
         pixmap = QPixmap(str(path))
         self._result_path = path
         self._pixmap = pixmap
         self.status_label.setText("사진이 안전하게 저장되었습니다")
+        self.cut_guide_label.setVisible(layout_id == "vertical_strip")
         self.print_status.clear()
         self.delivery_status.clear()
         self.selected_print_copies = 1
@@ -173,12 +243,8 @@ class ResultPage(QWidget):
     def finish_print(self, mock: bool, copies: int) -> None:
         was_reprint = self.is_reprint
         self.total_printed_copies += copies
-        suffix = " (개발 모드)" if mock else ""
         action = "재인쇄" if was_reprint else "인쇄"
-        self.print_status.setText(
-            f"{copies}장 {action}가 완료되었습니다{suffix}"
-            f"  ·  누적 {self.total_printed_copies} / {self.max_print_copies}장"
-        )
+        self.print_status.setText(f"{copies}장 {action}가 완료되었습니다")
         self._set_print_button_mode(True)
         self.selected_print_copies = min(
             self.selected_print_copies, max(1, self.remaining_print_copies)

@@ -45,6 +45,7 @@ class AspectRatioPreview(QWidget):
 
 class ShootingPage(QWidget):
     home_requested = Signal()
+    retry_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -81,6 +82,7 @@ class ShootingPage(QWidget):
         self.message = QLabel("카메라를 봐주세요")
         self.message.setObjectName("subtitle")
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.message.setWordWrap(True)
 
         bottom_row = QHBoxLayout()
         self.home_button = QPushButton("처음으로")
@@ -89,6 +91,13 @@ class ShootingPage(QWidget):
         self.home_button.clicked.connect(self.home_requested)
         balance = QWidget()
         balance.setFixedWidth(110)
+        retry_layout = QVBoxLayout(balance)
+        retry_layout.setContentsMargins(0, 0, 0, 0)
+        self.retry_button = QPushButton("다시 시도")
+        self.retry_button.setObjectName("quietButton")
+        self.retry_button.clicked.connect(self.retry_requested)
+        retry_layout.addWidget(self.retry_button)
+        self.retry_button.hide()
         bottom_row.addWidget(self.home_button)
         bottom_row.addWidget(self.message, 1)
         bottom_row.addWidget(balance)
@@ -97,6 +106,7 @@ class ShootingPage(QWidget):
         layout.addLayout(bottom_row)
 
     def update_countdown(self, remaining: int, current: int, total: int) -> None:
+        self.retry_button.hide()
         self.countdown.setText(str(remaining))
         self.progress.setText(f"{current} / {total}")
         self.message.setText("찰칵!" if remaining == 0 else "카메라를 봐주세요")
@@ -104,6 +114,12 @@ class ShootingPage(QWidget):
     def show_processing(self) -> None:
         self.countdown.setText("·")
         self.message.setText("사진을 저장하고 있어요")
+
+    def show_capture_error(self, message: str) -> None:
+        self.countdown.setText("!")
+        self.message.setText(message)
+        self.home_button.setEnabled(True)
+        self.retry_button.show()
 
     def set_home_enabled(self, enabled: bool) -> None:
         self.home_button.setEnabled(enabled)

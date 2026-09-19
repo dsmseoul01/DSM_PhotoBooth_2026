@@ -39,6 +39,14 @@ class AppConfig:
     default_layout_id: str
     layouts: dict[str, dict[str, Any]]
     frame_scan_warnings: tuple[str, ...]
+    digicamcontrol_path: Path = Path("C:/Program Files (x86)/digiCamControl/CameraControlRemoteCmd.exe")
+    digicamcontrol_serial: str = ""
+    camera_command_timeout_seconds: float = 20
+    camera_capture_timeout_seconds: float = 20
+    camera_file_timeout_seconds: float = 30
+    camera_recovery_timeout_seconds: float = 20
+    camera_preflight_timeout_seconds: float = 20
+    camera_autofocus: bool = True
 
     @property
     def countdown_start(self) -> int:
@@ -128,6 +136,18 @@ def load_config(
         raise ValueError("printer_mode는 mock 또는 real이어야 합니다.")
 
     layouts = data.get("layouts")
+    camera_timeouts = {}
+    for key, default in (("camera_command_timeout_seconds", 20),
+                         ("camera_capture_timeout_seconds", 20),
+                         ("camera_file_timeout_seconds", 30),
+                         ("camera_recovery_timeout_seconds", 20),
+                         ("camera_preflight_timeout_seconds", 20)):
+        value = float(data.get(key, default))
+        if not 1 <= value <= 300:
+            raise ValueError(f"{key}는 1~300초여야 합니다.")
+        camera_timeouts[key] = value
+    if not isinstance(data.get("camera_autofocus", True), bool):
+        raise ValueError("camera_autofocus는 true 또는 false여야 합니다.")
     if not layouts:
         legacy_layout = dict(data.get("layout", {}))
         layouts = {"vertical_strip": legacy_layout}
@@ -227,4 +247,9 @@ def load_config(
         default_layout_id=default_layout_id,
         layouts=layouts,
         frame_scan_warnings=tuple(frame_scan_warnings),
+        digicamcontrol_path=_resolve(root, data.get("digicamcontrol_path",
+            "C:/Program Files (x86)/digiCamControl/CameraControlRemoteCmd.exe")),
+        digicamcontrol_serial=str(data.get("digicamcontrol_serial", "")).strip(),
+        camera_autofocus=data.get("camera_autofocus", True),
+        **camera_timeouts,
     )

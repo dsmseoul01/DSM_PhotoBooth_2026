@@ -6,6 +6,7 @@ from core.config import load_config
 
 def test_default_project_config_loads() -> None:
     root = Path(__file__).resolve().parents[1]
+    raw = json.loads((root / "config" / "config.json").read_text(encoding="utf-8"))
     config = load_config(
         root / "config" / "config.json", root, load_operator_settings=False
     )
@@ -19,9 +20,10 @@ def test_default_project_config_loads() -> None:
     assert config.max_print_copies == 3
     assert config.output_width == 1200
     assert config.output_height == 1800
-    assert config.mock_camera is True
-    assert config.camera_mode == "mock"
+    assert config.camera_mode == raw["camera_mode"]
+    assert config.mock_camera is (raw["camera_mode"] == "mock")
     assert config.printer_mode == "mock"
+    assert config.camera_preflight_timeout_seconds == 20
     assert config.printer_name == "Canon SELPHY CP1500"
     assert config.default_layout_id == "grid_2x2"
     assert set(config.layouts) == {"grid_2x2", "vertical_strip"}

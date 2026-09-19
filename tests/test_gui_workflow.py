@@ -62,6 +62,8 @@ def fast_config(tmp_path: Path):
     )
     return replace(
         base_config,
+        camera_mode="mock",
+        printer_mode="mock",
         first_countdown_seconds=1,
         countdown_seconds=1,
         countdown_interval_ms=1,
@@ -140,6 +142,11 @@ def test_full_gui_capture_and_mock_print_flow(
     assert window.frame_selection_page.cards[
         "vertical_strip"
     ].thumbnail.pixmap.size() == QSize(600, 1800)
+    assert (
+        window.frame_selection_page.cards["vertical_strip"].description_label.text()
+        == "한 장(4x6 인화지)에 2줄로 인쇄 · 반으로 잘라 사용"
+    )
+    assert not window.frame_selection_page.cards["grid_2x2"].description_label.text()
 
     window.frame_selection_page.select_layout(layout_id)
     assert window.frame_selection_page.cards[layout_id].property("cardSelected")
@@ -162,6 +169,13 @@ def test_full_gui_capture_and_mock_print_flow(
         window.result_page.status_label.text()
         == "사진이 안전하게 저장되었습니다"
     )
+    assert (not window.result_page.cut_guide_label.isHidden()) == (
+        layout_id == "vertical_strip"
+    )
+    assert (
+        window.result_page.cut_guide_label.text()
+        == "가운데를 잘라 사용해 주세요."
+    )
     assert layout_id == window._selected_layout_id
     assert window._selected_frame_id == "retreat"
 
@@ -174,9 +188,7 @@ def test_full_gui_capture_and_mock_print_flow(
     wait_until(app, lambda: window._print_thread is None)
     assert window._printer.print_count == 3
     assert window._printer.last_copy_count == 3
-    assert window.result_page.print_status.text() == (
-        "3장 인쇄가 완료되었습니다 (개발 모드)  ·  누적 3 / 3장"
-    )
+    assert window.result_page.print_status.text() == "3장 인쇄가 완료되었습니다"
     assert window.result_page.print_button.text() == "재인쇄"
     assert window.result_page.print_button.objectName() == "secondary"
     assert window.result_page.retake_button.objectName() == ""
@@ -222,7 +234,8 @@ def test_waiting_page_uses_full_screen_start_without_primary_button() -> None:
     assert page.start_prompt.text() == "화면을 터치해 시작하세요"
     assert page._prompt_pulse.duration() == 1800
     assert page._prompt_pulse.loopCount() == -1
-    assert page.findChildren(QPushButton) == [page.admin_button]
+    assert [button for button in page.findChildren(QPushButton) if not button.isHidden()] == [page.admin_button]
+    assert page.camera_refresh_button.isHidden()  # real mode only
     page.hide()
     app.processEvents()
 
@@ -273,6 +286,37 @@ def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None
     assert window.result_page.print_button.text() == "인쇄하기"
     assert window.result_page.print_button.objectName() == ""
     close_test_window(window)
+
+
+def test_result_page_preview_keeps_aspect_ratio_and_layout_guide(
+    tmp_path: Path,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    result_path = tmp_path / "result.jpg"
+    Image.new("RGB", (1200, 1800), "white").save(result_path)
+    page = ResultPage()
+    page.resize(1920, 1080)
+    page.show()
+    page.set_result(result_path, "테스트", "grid_2x2")
+    app.processEvents()
+
+    shown = page.preview.pixmap()
+    assert shown is not None and not shown.isNull()
+    assert shown.width() * 3 == shown.height() * 2
+    assert shown.width() <= 500
+    assert shown.height() <= 750
+    assert page.cut_guide_label.isHidden()
+    button_gap = (
+        page.print_button.geometry().left()
+        - page.retake_button.geometry().right()
+        - 1
+    )
+    assert button_gap >= 16
+
+    page.set_result(result_path, "테스트", "vertical_strip")
+    app.processEvents()
+    assert not page.cut_guide_label.isHidden()
+    page.close()
 
 
 def test_photo_cards_keep_geometry_and_show_order_badges(tmp_path: Path) -> None:
@@ -389,6 +433,7 @@ def test_print_and_reprint_require_confirmation_and_respect_session_maximum(
     assert confirmations == []
     assert window.result_page.total_printed_copies == 2
     assert window.result_page.remaining_print_copies == 2
+    assert window.result_page.print_status.text() == "2장 인쇄가 완료되었습니다"
     assert not window.result_page.plus_button.isEnabled()
     assert window.result_page.print_button.text() == "재인쇄"
     assert window.result_page.print_button.objectName() == "secondary"
@@ -410,6 +455,7 @@ def test_print_and_reprint_require_confirmation_and_respect_session_maximum(
     assert confirmations == [2, 2]
     assert window.result_page.total_printed_copies == 4
     assert window.result_page.remaining_print_copies == 0
+    assert window.result_page.print_status.text() == "2장 재인쇄가 완료되었습니다"
     assert window._printer.print_count == 4
     assert window._printer.print_jobs == 2
     assert not window.result_page.print_button.isEnabled()

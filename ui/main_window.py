@@ -28,8 +28,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from camera.base import CameraController
-from camera.mock_controller import MockCameraController
+from camera.base import CameraController, CameraState
+from camera.factory import create_camera
 from core.config import AppConfig
 from core.contact_repository import SQLiteContactRepository
 from core.operator_settings import OperatorSettings, OperatorSettingsStore
@@ -49,6 +49,7 @@ from ui.shooting_page import ShootingPage
 from ui.styles import APP_STYLE
 from ui.waiting_page import WaitingPage
 from workers.capture_worker import CaptureWorker
+from workers.camera_status_worker import CameraStatusWorker
 from workers.compose_worker import ComposeWorker
 from workers.frame_preview_worker import FramePreviewWorker
 from workers.print_worker import PrintWorker
@@ -66,6 +67,10 @@ class MainWindow(QMainWindow):
             self._logger.warning("프레임 탐색: %s", warning)
         self._thread: QThread | None = None
         self._worker: CaptureWorker | None = None
+        self._camera_thread: QThread | None = None
+        self._camera_worker: CameraStatusWorker | None = None
+        self._camera_error = ""
+        self._camera_state = CameraState.DISCONNECTED
         self._print_thread: QThread | None = None
         self._print_worker: PrintWorker | None = None
         self._compose_thread: QThread | None = None
@@ -147,6 +152,8 @@ class MainWindow(QMainWindow):
 
         self.waiting_page.start_requested.connect(self.show_frame_selection)
         self.waiting_page.admin_requested.connect(self._request_admin_pin)
+        self.waiting_page.camera_refresh_requested.connect(self._connect_camera)
+        self.waiting_page.camera_refresh_button.setVisible(not config.mock_camera)
         self.admin_page.cancel_requested.connect(self._close_admin)
         self.admin_page.save_requested.connect(self._save_operator_settings)
         self.admin_page.export_contacts_requested.connect(self.export_contacts_csv)
@@ -162,6 +169,7 @@ class MainWindow(QMainWindow):
             self.start_final_composition
         )
         self.shooting_page.home_requested.connect(self._request_capture_home)
+        self.shooting_page.retry_requested.connect(self._retry_capture)
         self.photo_selection_page.selection_confirmed.connect(
             self.prepare_frame_design_previews
         )
@@ -178,30 +186,88 @@ class MainWindow(QMainWindow):
         self._apply_cursor_visibility()
 
     def _make_camera(self) -> CameraController:
-        if self.config.camera_mode != "mock":
-            raise RuntimeError(
-                "이번 5차 버전은 camera_mode=mock만 지원합니다. "
-                "실제 digiCamControl 어댑터는 다음 단계에서 추가합니다."
-            )
-        return MockCameraController(
-            self.config.mock_source_directory,
-            self.config.mock_capture_delay_ms,
-        )
+        return create_camera(self.config)
 
     def _make_printer(self) -> PrinterController:
         if self.config.printer_mode == "real":
             return WindowsPrinterController(self.config.printer_name)
         return MockPrinterController(self.config.mock_print_delay_ms)
 
+    def _render_camera_state(self) -> None:
+        self.waiting_page.set_camera_state(
+            self._camera_state, self.config.mock_camera
+        )
+        self.waiting_page.show_error(
+            self._camera_error if self._camera_state is CameraState.ERROR else ""
+        )
+        show_retry = (
+            not self.config.mock_camera
+            and self._camera_state in {CameraState.ERROR, CameraState.DISCONNECTED}
+        )
+        self.waiting_page.camera_refresh_button.setVisible(show_retry)
+        self.waiting_page.camera_refresh_button.setEnabled(
+            show_retry and self._camera_thread is None
+        )
+
+    def _set_camera_state(
+        self, state: CameraState, error_message: str = ""
+    ) -> None:
+        previous = self._camera_state
+        self._camera_state = state
+        self._camera_error = error_message if state is CameraState.ERROR else ""
+        self._logger.info(
+            "카메라 상태 전환: %s -> %s",
+            previous.value,
+            state.value,
+        )
+        self._render_camera_state()
+
     def _connect_camera(self) -> None:
+        if self._is_busy():
+            return
+        if not self.config.mock_camera:
+            self._set_camera_state(CameraState.INITIALIZING)
+            thread = QThread(self)
+            worker = CameraStatusWorker(self._camera)
+            worker.moveToThread(thread)
+            thread.started.connect(worker.run)
+            worker.failed.connect(self._on_camera_status_failed)
+            worker.finished.connect(thread.quit)
+            worker.finished.connect(worker.deleteLater)
+            thread.finished.connect(self._on_camera_status_finished)
+            thread.finished.connect(thread.deleteLater)
+            self._camera_thread, self._camera_worker = thread, worker
+            thread.start()
+            return
         try:
-            self._camera.connect()
-            connected = self._camera.is_connected()
-            self.waiting_page.set_camera_status(connected, self.config.mock_camera)
-        except Exception:
+            self._camera.preflight()
+            self._set_camera_state(
+                CameraState.READY
+                if self._camera.is_ready()
+                else CameraState.DISCONNECTED
+            )
+        except Exception as exc:
             self._logger.exception("카메라 연결 실패")
-            self.waiting_page.set_camera_status(False)
-            self.waiting_page.show_error("카메라를 연결할 수 없습니다. 관리자에게 알려 주세요.")
+            self._set_camera_state(CameraState.ERROR, str(exc))
+
+    @Slot(str)
+    def _on_camera_status_failed(self, message: str) -> None:
+        self._set_camera_state(CameraState.ERROR, message)
+
+    @Slot()
+    def _on_camera_status_finished(self) -> None:
+        self._camera_thread = None
+        self._camera_worker = None
+        if self._camera_state is CameraState.INITIALIZING:
+            if self._camera.is_ready():
+                self._set_camera_state(CameraState.READY)
+            else:
+                self._set_camera_state(
+                    CameraState.ERROR,
+                    "카메라를 준비하지 못했습니다. 카메라 다시 확인을 눌러 주세요.",
+                )
+        else:
+            self._render_camera_state()
 
     def _connect_printer(self) -> None:
         try:
@@ -219,10 +285,7 @@ class MainWindow(QMainWindow):
         if self._is_busy():
             return
         self._stop_live_view()
-        self.waiting_page.show_error("")
-        self.waiting_page.set_camera_status(
-            self._camera.is_connected(), self.config.mock_camera
-        )
+        self._render_camera_state()
         self.waiting_page.set_printer_status(
             self._printer.is_available(), self.config.printer_mode == "mock"
         )
@@ -257,6 +320,7 @@ class MainWindow(QMainWindow):
                 self._frame_preview_thread,
                 self._compose_thread,
                 self._print_thread,
+                self._camera_thread,
             )
         )
 
@@ -312,6 +376,8 @@ class MainWindow(QMainWindow):
         self._admin_return_widget = None
         self._admin_escape_shortcut.setEnabled(False)
         self._apply_cursor_visibility()
+        if target is self.shooting_page and self._worker is not None:
+            self._worker.acknowledge_shooting_screen()
 
     def _show_user_page(self, page: QWidget) -> None:
         if self.stack.currentWidget() is self.admin_page:
@@ -527,12 +593,18 @@ class MainWindow(QMainWindow):
             return
         self._current_session = session
 
-        self._start_live_view()
-        self.shooting_page.update_countdown(
-            self.config.first_countdown_seconds, 1, self.config.capture_count
-        )
-        self.shooting_page.set_home_enabled(True)
-        self.stack.setCurrentWidget(self.shooting_page)
+        self._launch_capture_worker(session)
+
+    def _launch_capture_worker(self, session: PhotoSession, *, resume: bool = False) -> None:
+        self._pending_capture_error = ""
+        self._pending_selection_paths = []
+        self._return_home_after_capture = False
+
+        wait_for_screen = not self.config.mock_camera and not resume
+        if wait_for_screen:
+            self.frame_selection_page.set_preparing(True)
+        else:
+            self._show_shooting_screen()
 
         thread = QThread(self)
         worker = CaptureWorker(
@@ -541,9 +613,12 @@ class MainWindow(QMainWindow):
             self._composer,
             session,
             self._selected_layout_id,
+            resume=resume,
+            wait_for_shooting_screen=wait_for_screen,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
+        worker.prepared.connect(self._on_capture_prepared)
         worker.countdown_changed.connect(self.shooting_page.update_countdown)
         worker.photo_saved.connect(self._on_photo_saved)
         worker.completed.connect(self._on_capture_completed)
@@ -557,6 +632,36 @@ class MainWindow(QMainWindow):
         self._worker = worker
         thread.start()
 
+    def _show_shooting_screen(self) -> None:
+        self._start_live_view()
+        self.shooting_page.update_countdown(
+            self.config.first_countdown_seconds, 1, self.config.capture_count
+        )
+        self.shooting_page.set_home_enabled(True)
+        self._show_user_page(self.shooting_page)
+
+    @Slot()
+    def _on_capture_prepared(self) -> None:
+        if self._worker is None:
+            return
+        self.frame_selection_page.set_preparing(False)
+        self._show_shooting_screen()
+        if self.stack.currentWidget() is self.shooting_page:
+            self._worker.acknowledge_shooting_screen()
+
+    @Slot()
+    def _retry_capture(self) -> None:
+        if self._is_busy() or self._current_session is None:
+            return
+        if not self.config.mock_camera and not ask_user_confirmation(
+            self, window_title="촬영 다시 시도", heading="카메라를 확인하셨나요?",
+            body=("시간 초과/전송 오류가 있었다면 digiCamControl을 재시작해 주세요. "
+                  "이미 저장된 원본은 유지하고, 저장되지 않은 컷부터 다시 촬영합니다."),
+            accept_text="다시 시도",
+        ):
+            return
+        self._launch_capture_worker(self._current_session, resume=True)
+
     @Slot(int, str)
     def _on_photo_saved(self, number: int, path: str) -> None:
         self._logger.info("%s번째 사진 저장 확인: %s", number, path)
@@ -569,6 +674,8 @@ class MainWindow(QMainWindow):
 
     @Slot(object)
     def _on_selection_required(self, paths: object) -> None:
+        if self._camera.is_ready():
+            self._set_camera_state(CameraState.READY)
         self._pending_selection_paths = [Path(path) for path in paths]
         self._logger.info(
             "사진 선택 대기: captured=%s", len(self._pending_selection_paths)
@@ -577,17 +684,22 @@ class MainWindow(QMainWindow):
     @Slot(str)
     def _on_capture_failed(self, message: str) -> None:
         self._pending_capture_error = message
+        if not self.config.mock_camera and not self._return_home_after_capture:
+            self._set_camera_state(CameraState.ERROR, message)
 
     @Slot()
     def _on_thread_finished(self) -> None:
         self._thread = None
         self._worker = None
+        self.frame_selection_page.set_preparing(False)
         self._stop_live_view()
         if self._return_home_after_capture:
             self._return_home_after_capture = False
             self._pending_result_path = None
             self._pending_selection_paths = []
             self._pending_capture_error = ""
+            if not self.config.mock_camera and not self._camera.is_ready():
+                self._set_camera_state(CameraState.DISCONNECTED)
             self.show_waiting()
             return
         if self._pending_result_path is not None:
@@ -606,11 +718,8 @@ class MainWindow(QMainWindow):
             self._show_user_page(self.photo_selection_page)
             self._pending_selection_paths = []
         elif self._pending_capture_error:
-            self.waiting_page.show_error(self._pending_capture_error)
-            self.waiting_page.set_camera_status(
-                self._camera.is_connected(), self.config.mock_camera
-            )
-            self._show_user_page(self.waiting_page)
+            self.shooting_page.show_capture_error(self._pending_capture_error)
+            self._show_user_page(self.shooting_page)
             self._pending_capture_error = ""
 
     @Slot(object)
@@ -776,7 +885,9 @@ class MainWindow(QMainWindow):
         )
         self.result_page.set_max_print_copies(self.config.max_print_copies)
         self.result_page.set_result(
-            self._current_result_path, f"{layout_name} · {frame_name}"
+            self._current_result_path,
+            f"{layout_name} · {frame_name}",
+            self._selected_layout_id,
         )
         self._show_user_page(self.result_page)
 
@@ -810,6 +921,8 @@ class MainWindow(QMainWindow):
     @Slot()
     def _request_capture_home(self) -> None:
         if self._thread is None:
+            if not self._is_busy():
+                self.return_home_after_result()
             return
         confirmed = ask_user_confirmation(
             self,
@@ -1022,6 +1135,7 @@ class MainWindow(QMainWindow):
                 return
         self._stop_live_view()
         self._camera.disconnect()
+        self._camera_state = CameraState.DISCONNECTED
         self._printer.disconnect()
         self._apply_cursor_visibility(force_visible=True)
         event.accept()

@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from camera.base import CameraController
+from camera.base import CameraController, CameraError
 from core.config import AppConfig
 from core.session import PhotoSession
 from photo.composer import PhotoComposer
+from photo.validation import validate_jpeg
 
 
 class CaptureWorker(QObject):
+    prepared = Signal()
     countdown_changed = Signal(int, int, int)
     photo_saved = Signal(int, str)
     completed = Signal(str)
@@ -26,6 +29,8 @@ class CaptureWorker(QObject):
         composer: PhotoComposer,
         session: PhotoSession,
         layout_id: str,
+        resume: bool = False,
+        wait_for_shooting_screen: bool = False,
     ) -> None:
         super().__init__()
         self.config = config
@@ -33,6 +38,9 @@ class CaptureWorker(QObject):
         self.composer = composer
         self.session = session
         self.layout_id = layout_id
+        self.resume = resume
+        self.wait_for_shooting_screen = wait_for_shooting_screen
+        self._shooting_screen_ready = threading.Event()
         self._cancelled = False
         self._logger = logging.getLogger("dsm_photo_booth")
 
@@ -45,10 +53,38 @@ class CaptureWorker(QObject):
                 self.session.session_id,
                 self.layout_id,
             )
-            if not self.camera.is_connected():
-                self.camera.connect()
+            if self.resume:
+                self.camera.reconnect()
+
+            targets = [
+                self.session.original_path(number)
+                for number in range(1, self.config.capture_count + 1)
+            ]
+            if any(not target.exists() for target in targets):
+                # Connection/transfer settings are session-scoped. Repeating
+                # these remote commands before every shutter added avoidable
+                # delay and increased the chance of a stale DCC response.
+                self.camera.prepare_capture()
+
+            if self.wait_for_shooting_screen:
+                self.prepared.emit()
+                self._shooting_screen_ready.wait()
+                if self._cancelled:
+                    raise InterruptedError("촬영이 취소되었습니다.")
 
             for photo_number in range(1, self.config.capture_count + 1):
+                if self._cancelled:
+                    raise InterruptedError()
+                target = self.session.original_path(photo_number)
+                if target.exists():
+                    if not self.resume:
+                        raise CameraError("이미 존재하는 원본은 덮어쓸 수 없습니다.")
+                    try:
+                        validate_jpeg(target)
+                    except Exception as exc:
+                        raise CameraError("저장된 원본을 읽을 수 없습니다. 원본은 보존했으며 관리자 확인이 필요합니다.") from exc
+                    captured.append(target)
+                    continue
                 countdown_seconds = (
                     self.config.first_countdown_seconds
                     if photo_number == 1
@@ -64,9 +100,11 @@ class CaptureWorker(QObject):
                     if remaining > 0:
                         self._interruptible_wait(self.config.countdown_interval_ms)
 
-                target = self.session.original_path(photo_number)
                 captured.append(self.camera.capture(target))
                 self.photo_saved.emit(photo_number, str(target))
+
+            if self._cancelled:
+                raise InterruptedError()
 
             # Selection is always shown, even for exactly four captures, so the
             # guest controls the final slot order.
@@ -74,6 +112,9 @@ class CaptureWorker(QObject):
         except InterruptedError:
             self._logger.warning("촬영 흐름 취소: session=%s", self.session.session_id)
             self.failed.emit("촬영이 취소되었습니다. 이미 촬영된 사진은 보존되었습니다.")
+        except CameraError as exc:
+            self._logger.exception("카메라 촬영 실패: session=%s", self.session.session_id)
+            self.failed.emit(str(exc))
         except Exception:
             self._logger.exception("촬영 흐름 실패: session=%s", self.session.session_id)
             self.failed.emit(
@@ -86,6 +127,11 @@ class CaptureWorker(QObject):
     @Slot()
     def cancel(self) -> None:
         self._cancelled = True
+        self._shooting_screen_ready.set()
+        self.camera.cancel_pending_operation()
+
+    def acknowledge_shooting_screen(self) -> None:
+        self._shooting_screen_ready.set()
 
     def _interruptible_wait(self, milliseconds: int) -> None:
         deadline = time.monotonic() + milliseconds / 1000

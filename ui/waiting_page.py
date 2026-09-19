@@ -12,11 +12,13 @@ from PySide6.QtWidgets import (
 )
 
 from ui.fonts import load_allura_font
+from camera.base import CameraState
 
 
 class WaitingPage(QWidget):
     start_requested = Signal()
     admin_requested = Signal()
+    camera_refresh_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -63,6 +65,7 @@ class WaitingPage(QWidget):
         self.error_label = QLabel()
         self.error_label.setObjectName("error")
         self.error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.error_label.setWordWrap(True)
         self.error_label.hide()
         for label in (self.camera_status, self.printer_status, self.error_label):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -82,21 +85,41 @@ class WaitingPage(QWidget):
         statuses.addStretch(1)
         statuses.addWidget(self.camera_status)
         statuses.addWidget(self.printer_status)
+        self.camera_refresh_button = QPushButton("카메라 다시 확인")
+        self.camera_refresh_button.setObjectName("quietButton")
+        self.camera_refresh_button.clicked.connect(self.camera_refresh_requested)
+        self.camera_refresh_button.hide()
+        statuses.addWidget(self.camera_refresh_button)
         statuses.addStretch(1)
         layout.addLayout(statuses)
 
     def set_camera_status(self, connected: bool, mock: bool = False) -> None:
-        suffix = " · 개발" if mock else ""
-        self.camera_status.setText(
-            f"카메라  ● {'연결됨' if connected else '연결 안 됨'}{suffix}"
+        self.set_camera_state(
+            CameraState.READY if connected else CameraState.DISCONNECTED,
+            mock,
         )
-        self.camera_status.setObjectName("statusOk" if connected else "statusBad")
+
+    def set_camera_state(self, state: CameraState, mock: bool = False) -> None:
+        suffix = " · 개발" if mock else ""
+        if state is CameraState.INITIALIZING:
+            text, object_name, enabled = "카메라  · 준비 중...", "statusPending", False
+        elif state is CameraState.READY:
+            text, object_name, enabled = f"카메라  ● 연결됨{suffix}", "statusOk", True
+        elif state is CameraState.ERROR:
+            text, object_name, enabled = "카메라  ● 오류", "statusBad", False
+        else:
+            text, object_name, enabled = "카메라  ● 연결 안 됨", "statusBad", False
+        self.camera_status.setText(text)
+        self.camera_status.setObjectName(object_name)
         self.camera_status.style().unpolish(self.camera_status)
         self.camera_status.style().polish(self.camera_status)
-        self._start_enabled = connected
-        self.start_prompt.setProperty("startEnabled", connected)
+        self._start_enabled = enabled
+        self.start_prompt.setProperty("startEnabled", enabled)
         self.start_prompt.style().unpolish(self.start_prompt)
         self.start_prompt.style().polish(self.start_prompt)
+
+    def set_camera_preparing(self) -> None:
+        self.set_camera_state(CameraState.INITIALIZING)
 
     def set_printer_status(self, connected: bool, mock: bool = False) -> None:
         suffix = " · 개발" if mock else ""

@@ -46,6 +46,21 @@ QFrame#preview {
 }
 QLabel#previewPlaceholder { color: #737373; font-size: 20px; }
 QLabel#resultPreview { background: transparent; color: #737373; }
+QFrame#resultActionPanel {
+    background: #202020;
+    border: 1px solid #343434;
+    border-radius: 20px;
+}
+QFrame#resultPrintPanel {
+    background: #272727;
+    border: 1px solid #3a3a3a;
+    border-radius: 16px;
+}
+QLabel#resultSavedStatus {
+    color: #f2f2f2;
+    font-size: 22px;
+    font-weight: 700;
+}
 QPushButton {
     min-height: 64px;
     padding: 8px 30px;
@@ -122,6 +137,7 @@ QPushButton#quietButton {
 }
 QLabel#statusOk { color: #777777; font-size: 14px; }
 QLabel#statusBad { color: #686868; font-size: 14px; }
+QLabel#statusPending { color: #a3a3a3; font-size: 14px; }
 QLabel#error {
     background: #242424;
     color: #f0f0f1;
@@ -172,7 +188,9 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QLabel#designCheck { color: #ffffff; font-size: 16px; font-weight: 800; }
 QLabel#cardTitle { font-size: 26px; font-weight: 800; }
 QLabel#cardDescription { font-size: 16px; color: #a3a3a3; }
-QLabel#printStatus { min-height: 28px; color: #f4f4f4; font-size: 18px; }
+QLabel#layoutCardDescription { font-size: 15px; color: #8f8f8f; }
+QLabel#cutGuide { font-size: 17px; color: #a3a3a3; }
+QLabel#printStatus { min-height: 28px; color: #d8d8d8; font-size: 17px; }
 QWidget#settingsPanel {
     background: #222222;
     border: 1px solid #3a3a3a;
@@ -238,9 +256,9 @@ QLabel#finalFramePreview {
     color: #858585;
     padding: 8px;
 }
-QLabel#copyTitle { color: #a3a3a3; font-size: 20px; }
-QLabel#copyCount { min-width: 64px; color: #ffffff; font-size: 34px; font-weight: 800; }
-QLabel#deliveryStatus { min-height: 26px; color: #f4f4f4; font-size: 18px; }
+QLabel#copyTitle { color: #bdbdbd; font-size: 20px; font-weight: 700; }
+QLabel#copyCount { min-width: 68px; color: #ffffff; font-size: 36px; font-weight: 800; }
+QLabel#deliveryStatus { min-height: 30px; color: #d8d8d8; font-size: 17px; }
 QLabel#contactTitle { font-size: 28px; font-weight: 800; }
 QLineEdit#contactInput {
     min-height: 58px;
@@ -281,10 +299,10 @@ QPushButton#keypadButton:hover, QPushButton#keypadActionButton:hover {
 QPushButton#keypadActionButton { font-size: 21px; color: #dddddd; }
 QCheckBox#contactConsent { spacing: 18px; font-size: 18px; color: #e2e2e2; }
 QPushButton#copyButton {
-    min-width: 80px;
-    max-width: 80px;
-    min-height: 72px;
-    max-height: 72px;
+    min-width: 78px;
+    max-width: 78px;
+    min-height: 70px;
+    max-height: 70px;
     padding: 0;
     border-radius: 12px;
     font-size: 34px;

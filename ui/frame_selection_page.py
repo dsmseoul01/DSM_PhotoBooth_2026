@@ -50,7 +50,7 @@ class LayoutThumbnail(QWidget):
 class LayoutCard(QFrame):
     clicked = Signal(str)
 
-    def __init__(self, layout_id: str, title: str) -> None:
+    def __init__(self, layout_id: str, title: str, description: str = "") -> None:
         super().__init__()
         self.layout_id = layout_id
         self.setObjectName("layoutCard")
@@ -66,10 +66,15 @@ class LayoutCard(QFrame):
         self.title_label = QLabel(title)
         self.title_label.setObjectName("cardTitle")
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        for child in (self.title_label,):
+        self.description_label = QLabel(description)
+        self.description_label.setObjectName("layoutCardDescription")
+        self.description_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.description_label.setFixedHeight(22)
+        for child in (self.title_label, self.description_label):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(self.thumbnail, 1)
         layout.addWidget(self.title_label)
+        layout.addWidget(self.description_label)
 
     def set_selected(self, selected: bool) -> None:
         self.setProperty("cardSelected", selected)
@@ -109,19 +114,23 @@ class FrameSelectionPage(QWidget):
         cards.setSpacing(30)
         self.cards = {
             "grid_2x2": LayoutCard("grid_2x2", "4-CUT"),
-            "vertical_strip": LayoutCard("vertical_strip", "4-CUT"),
+            "vertical_strip": LayoutCard(
+                "vertical_strip",
+                "4-CUT",
+                "한 장(4x6 인화지)에 2줄로 인쇄 · 반으로 잘라 사용",
+            ),
         }
         for card in self.cards.values():
             card.clicked.connect(self.select_layout)
             cards.addWidget(card)
 
         buttons = QHBoxLayout()
-        back_button = QPushButton("뒤로")
-        back_button.setObjectName("secondary")
-        back_button.clicked.connect(self.back_requested)
+        self.back_button = QPushButton("뒤로")
+        self.back_button.setObjectName("secondary")
+        self.back_button.clicked.connect(self.back_requested)
         self.capture_button = QPushButton("촬영 시작")
         self.capture_button.clicked.connect(self._request_capture)
-        buttons.addWidget(back_button, 1)
+        buttons.addWidget(self.back_button, 1)
         buttons.addWidget(self.capture_button, 2)
 
         layout.addWidget(title)
@@ -130,6 +139,7 @@ class FrameSelectionPage(QWidget):
         self.reset_selection()
 
     def reset_selection(self, layout_id: str | None = None) -> None:
+        self.set_preparing(False)
         self.selected_layout_id = None
         for card in self.cards.values():
             card.set_selected(False)
@@ -144,6 +154,15 @@ class FrameSelectionPage(QWidget):
         for card_id, card in self.cards.items():
             card.set_selected(card_id == layout_id)
         self.capture_button.setEnabled(True)
+
+    def set_preparing(self, preparing: bool) -> None:
+        self.back_button.setEnabled(not preparing)
+        for card in self.cards.values():
+            card.setEnabled(not preparing)
+        self.capture_button.setText("카메라 준비 중..." if preparing else "촬영 시작")
+        self.capture_button.setEnabled(
+            not preparing and self.selected_layout_id is not None
+        )
 
     def _request_capture(self) -> None:
         if self.selected_layout_id is not None:

@@ -2,7 +2,7 @@
 
 Windows 11 행사장에서 오프라인으로 실행하는 DSM 셀프 포토부스입니다. 현재 버전은 실제 장치 없이 **레이아웃 선택 → mock 촬영 → 사진 4장과 순서 선택 → 실제 사진이 들어간 프레임 디자인 비교 → 1200×1800 합성 → mock 인쇄 또는 사진 전달 신청** 흐름을 제공합니다. 관리자 모드에서 첫 촬영/이후 촬영 시간·촬영 장수·최대 인쇄 매수를 현장에 맞게 조정할 수 있습니다.
 
-> Canon EOS 80D 촬영은 아직 mock 모드입니다. SELPHY CP1500은 Windows 드라이버를 통한 real 인쇄 adapter가 추가되었으며, 실제 장치 출력은 행사 전 반드시 별도로 검증해야 합니다.
+> Canon EOS 80D용 digiCamControl real 촬영 adapter와 SELPHY CP1500용 Windows real 인쇄 adapter가 있습니다. 기본값은 mock입니다. 실제 셔터·전송·출력은 행사 전 아래 순서로 반드시 하드웨어 검증해야 합니다. 자동 테스트 통과만으로 현장 검증을 대신하지 않습니다.
 
 ## 설치와 실행
 
@@ -20,7 +20,7 @@ python main.py
 
 ## 현재 동작
 
-1. 실행 시 mock 카메라 연결 상태를 확인합니다.
+1. 실행 시 선택한 mock/real 카메라 상태를 확인합니다. real 모드는 별도 작업 스레드에서 가벼운 연결·유휴 상태 확인을 마쳐야 `카메라 · 연결됨`이 되고 촬영을 시작할 수 있습니다.
 2. `촬영 시작`을 누르면 `2×2 4컷` 또는 `세로 4컷` 레이아웃을 선택합니다.
 3. 레이아웃을 확정하면 충돌하지 않는 새 세션 폴더를 즉시 만들고 촬영을 시작합니다.
 4. 각 컷에서 설정된 숫자부터 0까지 표시합니다. 0을 표시한 직후 추가 대기 없이 촬영합니다.
@@ -39,7 +39,7 @@ python main.py
 ## 폴더 구조
 
 ```text
-camera/       CameraController 인터페이스와 mock 구현
+camera/       CameraController, mock/real factory, digiCamControl 어댑터
 core/         설정, 운영 설정 저장, 사진 선택 로직, 로그, 세션 관리
 photo/        UI와 독립적인 레이아웃 합성기
 printer/      PrinterController 인터페이스와 mock 구현
@@ -85,7 +85,7 @@ sessions/20260916_180501_a1b2c3/
 - `admin_pin`: 관리자 화면 진입 PIN입니다. 초기값은 `1234`이며 행사 전 변경을 권장합니다.
 - `operator_settings_path`: 관리자 화면에서 저장한 운영값 파일입니다. 기본값은 `config/operator_settings.json`입니다.
 - `contact_database_path`: 사진 전달 신청을 저장하는 SQLite 파일입니다. 기본값은 `data/contact_requests.sqlite3`입니다.
-- `camera_mode`: 현재 버전에서는 `mock`만 사용합니다.
+- `camera_mode`: `mock` 또는 digiCamControl 실제 촬영용 `real`
 - `printer_mode`: `mock` 또는 Windows 실제 인쇄용 `real`
 - `printer_name`: real 모드에서 사용할 Windows 프린터 이름(기본 `Canon SELPHY CP1500`)
 
@@ -145,9 +145,54 @@ pytest -q
 
 ### digiCamControl / EOS 80D
 
-다음 단계에서 `CameraController`를 구현하는 `DigiCamControlCameraController`를 추가합니다. 예상 설치 절차는 digiCamControl을 Windows에 설치하고, EOS 80D의 Wi-Fi를 끈 뒤 USB로 직접 연결하며, Windows 자동 사진 가져오기 앱은 종료하는 것입니다. 실행 파일/CLI 경로와 타임아웃은 config로 이동합니다. 정확한 CLI 명령과 파일 저장 완료 판정은 장비가 연결된 상태에서 검증해야 하며, 현재는 검증했다고 가정하지 않습니다.
+실행 중인 digiCamControl GUI에 `CameraControlRemoteCmd.exe /c <명령>`을 보내는 방식입니다. 매 컷마다 카메라를 다시 여는 standalone `CameraControlCmd.exe`는 사용하지 않습니다. digiCamControl GUI는 앱과 독립적으로 실행하고 유지해야 하며, 앱이 자동 실행/종료하거나 EOS Utility를 강제 종료하지 않습니다.
 
-카메라 연결 오류가 나면 케이블, 배터리/AC 어댑터, 카메라 전원, 다른 Canon 프로그램의 장치 점유를 차례로 확인하고 프로그램 로그를 보존합니다.
+#### 지금 연결된 EOS 80D 테스트 순서
+
+1. DSM Photo Booth를 종료하고 EOS Utility(트레이 포함), Windows 사진 가져오기 등 다른 카메라 프로그램을 닫습니다.
+2. EOS 80D 전원을 켜고 Wi-Fi/NFC를 끈 뒤 USB로 직접 연결합니다. 충전된 배터리/전원 공급과 여유 있는 SD 카드를 준비합니다. 이 경로는 **PC와 카메라 양쪽 저장**을 사용하므로 SD 카드가 필요합니다.
+3. 카메라 화질을 **JPEG 단독(예: Large/Fine)**으로 설정합니다. RAW/RAW+JPEG는 지원하지 않습니다. 행사 고정 초점 사용 시 먼저 초점을 맞춘 뒤 렌즈 MF로 고정하고 아래 `camera_autofocus`를 `false`로 설정할 수 있습니다. AF에서는 실제 셔터 시점이 초점 확보 시간만큼 늦어질 수 있습니다.
+4. digiCamControl에서 EOS 80D가 표시되고 선택되는지 확인합니다. digiCamControl과 DSM Photo Booth의 실행 순서는 무관하며 별도의 시험 촬영도 필요하지 않습니다. 앱을 먼저 실행했다면 digiCamControl에서 EOS 80D 인식을 확인한 뒤 앱 홈의 `카메라 다시 확인`을 누르세요. 다른 촬영 소프트웨어는 함께 실행하지 않습니다. DSM 전용 기본 세션을 사용하고 카메라별 별도 세션 연결은 해제합니다. Auto Export/자동 인쇄/이미지 변환 플러그인은 꺼 두세요. 카메라 자동 전원 OFF도 행사 중 꺼 두는 것을 권장합니다.
+5. `config/config.json`의 아래 항목만 조정합니다. 프린터까지 동시에 시험할 필요는 없으므로 `printer_mode`는 `mock`으로 둡니다.
+
+   ```json
+   "camera_mode": "real",
+   "digicamcontrol_path": "C:/Program Files (x86)/digiCamControl/CameraControlRemoteCmd.exe",
+   "digicamcontrol_serial": "",
+   "camera_command_timeout_seconds": 20,
+   "camera_capture_timeout_seconds": 20,
+   "camera_file_timeout_seconds": 30,
+   "camera_recovery_timeout_seconds": 20,
+   "camera_preflight_timeout_seconds": 20,
+   "camera_autofocus": true
+   ```
+
+   경로는 실제 설치 위치에 맞추세요. 실행 파일 이름은 반드시 **CameraControlRemoteCmd.exe**입니다. 한 대만 연결하면 시리얼은 빈 문자열로 둡니다. 여러 대일 때만 DCC에 표시되는 숫자 시리얼을 지정합니다. 타임아웃은 1~300초 범위입니다. 기존 설정에 위 항목이 없으면 코드의 기본값을 사용합니다. 잘못된 mode나 연결 실패를 mock으로 숨기지 않습니다.
+
+6. 프로젝트에서 `.\.venv\Scripts\python.exe main.py`를 실행합니다. 앱 초기화 과정에서는 셔터를 누르지 않습니다. digiCamControl이 이미 준비되어 있으면 홈 하단 상태가 `카메라 · 준비 중...`에서 `카메라 · 연결됨`으로 바뀝니다. 앱을 먼저 실행해 오류가 표시된 경우에도 digiCamControl을 실행하고 EOS 80D 인식을 확인한 뒤 `카메라 다시 확인`을 누르면 앱 재실행 없이 복구됩니다. 준비 전에는 화면을 눌러도 촬영 흐름에 들어가지 않습니다. 카메라 이름/시리얼, DCC 프로세스 ID와 readiness/preflight 단계별 시간은 로그에 남깁니다.
+7. 화면 터치 → 레이아웃 선택 → 촬영을 시작합니다. 첫 촬영/이후 촬영 카운트다운은 기존 관리자 설정을 그대로 사용합니다. 촬영 세션 직전에도 같은 비촬영 preflight를 다시 수행하여 앱 시작 후 발생한 USB·전원 변경을 확인합니다. 각 셔터 명령은 0 표시 직후 실행합니다. 앱 사용 중에는 DCC나 카메라 본체에서 별도로 셔터를 누르거나 저장 설정을 바꾸지 마세요.
+8. `sessions/<session_id>/original_01.jpg`~`original_04.jpg`(관리자 촬영 장수만큼)를 열어 **실제 촬영 사진·해상도·초점**을 확인합니다. 사진 선택 → 프레임 선택 후 같은 폴더의 `result.jpg`도 확인합니다. 촬영 시도별 원본 다운로드는 `camera_downloads/<고유ID>/capture.jpg`에도 보존됩니다.
+9. 두 레이아웃 및 6~8장 촬영도 반복 테스트합니다. USB 분리/카메라 OFF 후 복구, 앱 재실행, 장시간 반복 촬영도 행사 전 확인하세요. 실제 촬영 검증을 마치기 전에는 커밋하지 않습니다.
+
+#### 저장 검증과 복구
+
+- 앱 시작 상태 확인은 `list cameras`, `get camera`, 카메라 모델과 `lastcaptured` 유휴 상태만 확인합니다. 전송·세션 설정을 반복 변경하거나 셔터를 누르지 않습니다. EOS 80D가 정상 인식된 digiCamControl에 빠르게 연결하기 위한 최소 readiness 검사입니다.
+- 실제 사용자 촬영을 시작할 때에만 기존 비촬영 preflight를 한 번 수행합니다. JPEG 설정과 PC+카메라 저장을 확인하고, 원본 파일명 사용 OFF, 저장 위치 질문 OFF, 썸네일만 다운로드 OFF, 전송 후 SD 원본 삭제 OFF를 설정합니다. `data/camera_preflight/`은 쓰기 권한 및 DCC 세션/다운로드 경로 초기화에만 사용하며 자동 촬영 사진을 만들지 않습니다.
+- `lastcaptured`가 `-`이면 임의의 긴 대기 대신 `camera_preflight_timeout_seconds` 동안 상태를 반복 확인합니다. 제한 시간 안에 유휴 상태가 되지 않으면 시작 버튼을 활성화하지 않고 `카메라 다시 확인`으로 상태 확인을 다시 실행할 수 있습니다. 사용자 촬영 직전 preflight 로그에는 연결·유휴 대기·설정 단계별 시간이 기록되며 `shutter=false`로 표시합니다.
+- real 카메라 상태는 `INITIALIZING → READY` 또는 `INITIALIZING → ERROR`로 관리합니다. 초기화 중의 일시적인 RemoteCmd·모델 조회·busy 오류는 화면에 즉시 노출하지 않고 최대 8회, 전체 약 30초 기준으로 재시도합니다. 실행 파일 누락이나 잘못된 설정처럼 재시도로 해결되지 않는 오류는 즉시 `ERROR`가 됩니다.
+- `ERROR`가 된 뒤에는 자동 상태 확인으로 `준비 중`과 `오류`를 반복하지 않습니다. 원인을 해결한 다음 홈 화면의 `카메라 다시 확인`을 눌러야 새 초기화 사이클이 시작됩니다. 카메라 작업 스레드는 한 번에 하나만 실행하며 상태 확인과 촬영 명령은 같은 controller lock을 사용해 직렬화합니다.
+- digiCamControl 문서에는 셔터 없이 실제 촬영 성공까지 보장하는 별도 ready 명령이 없습니다. 실제 EOS 80D 재시험 결과에 따라 앱의 자동 준비 촬영은 사용하지 않습니다. digiCamControl과 앱은 어느 순서로 실행해도 되며, 앱을 먼저 실행했다면 EOS 80D 인식 후 `카메라 다시 확인`으로 새 초기화 사이클을 시작합니다.
+- 각 실제 컷은 고유한 다운로드 경로를 `capture` 명령에 직접 전달합니다. 다른 촬영 작업과 DCC 세션을 공유하지 마세요.
+- 셔터 명령은 `capture <세션 내 고유 시도 폴더>\capture.jpg`입니다. AF를 끄면 `capturenoaf`입니다. Python의 인자 배열로 전달해 경로의 공백/한글을 처리하며 shell을 사용하지 않습니다. DCC 프로토콜 제한 때문에 경로에 세미콜론/줄바꿈/따옴표는 사용할 수 없습니다.
+- 프로세스 종료 코드와 DCC 응답을 함께 확인합니다. 정확한 새 파일이 생기고 크기/수정 시각이 안정되며 JPEG 전체를 읽을 수 있을 때만 원본 파일명을 확정합니다. 최근 파일 검색이나 `lastcaptured` 경로를 촬영 결과로 채택하지 않습니다. 원본은 재인코딩하지 않습니다. 로그의 `remote`, `file_wait`, `validation`, `total` 시간으로 셔터 명령·전송·검증 중 어느 구간이 느린지 구분할 수 있습니다.
+- 촬영 실패 시 현재 세션을 유지한 채 촬영 화면에 오류와 `다시 시도`가 나옵니다. DCC가 명시적으로 오류를 반환한 경우에는 같은 DCC 프로세스에서 다시 연결할 수 있습니다. 응답 시간 초과나 잘못된 응답처럼 완료 여부가 불확실한 경우에는 중복 셔터를 막기 위해 **DCC를 완전히 종료/재실행하고 EOS 80D가 다시 표시된 뒤** 재시도하세요. 앱은 `CameraControl.exe` 프로세스 변경을 감지하고 설정된 복구 시간 동안 재확인합니다. RemoteCmd의 시간 초과가 DCC 내부 촬영까지 취소한 것은 아니며 자동으로 셔터를 재실행하지 않습니다.
+- 다시 시도하면 이미 확정된 정상 JPEG는 건드리지 않고 빠진 컷부터 촬영합니다. 손상된 기존 원본은 덮어쓰지 않고 관리자 확인을 요구합니다. 늦게 도착한 전송 파일과 실패 파일도 삭제하지 않으며, 새 촬영 결과와 섞지 않습니다.
+- 촬영 중 `처음으로`는 안전 지점까지 기다린 뒤 복귀합니다. 이미 DCC 내부에서 진행 중인 셔터/전송은 안전하게 강제 중단할 수 없으므로 최장 `camera_capture_timeout_seconds`까지 걸릴 수 있습니다. 기본값은 20초입니다. 촬영/연결 확인 스레드 실행 중 앱 종료는 기존 안전장치로 차단합니다.
+- 강제 종료 후 사진은 보존되지만 세션 자동 재개 UI는 이번 범위가 아닙니다. `sessions/`의 원본/다운로드 파일을 먼저 백업하고 새 세션으로 시작하세요.
+
+실제 Live View는 **미구현**입니다. `start_live_view()/stop_live_view()` 인터페이스와 화면 전환 lifecycle은 유지하지만 real 어댑터는 안전한 no-op입니다. Remote Utility의 Live View 명령은 별도 DCC 창 제어이며, PySide6 스트림 표시와 안정적인 셔터 동시 사용은 별도 검증이 필요합니다. 실제 촬영 안정성 확인 후 DCC 프리뷰 스트림 또는 EDSDK 어댑터를 검토합니다.
+
+참고: [공식 Remote Utility](https://digicamcontrol.com/doc/userguide/remoteutil), [Single Command System](https://digicamcontrol.com/doc/userguide/singlecmd). 이번 검증은 subprocess를 대체한 자동 테스트이며, 실제 EOS 80D 셔터/파일 전송을 실행했다고 간주하지 않습니다.
 
 ### SELPHY CP-1500
 
