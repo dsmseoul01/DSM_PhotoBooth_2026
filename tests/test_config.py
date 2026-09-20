@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from core.config import load_config
 
 
@@ -22,6 +24,7 @@ def test_default_project_config_loads() -> None:
     assert config.output_height == 1800
     assert config.camera_mode == raw["camera_mode"]
     assert config.live_view_enabled is raw["live_view_enabled"]
+    assert config.live_view_mirror is raw["live_view_mirror"]
     assert config.mock_camera is (raw["camera_mode"] == "mock")
     assert config.printer_mode == raw.get("printer_mode", "mock")
     assert config.camera_preflight_timeout_seconds == 20
@@ -76,7 +79,27 @@ def test_legacy_countdown_camera_and_layout_keys_still_load(tmp_path: Path) -> N
     assert config.first_countdown_seconds == 5
     assert config.camera_mode == "mock"
     assert config.live_view_enabled is False
+    assert config.live_view_mirror is True
     assert config.default_layout_id == "vertical_strip"
+
+
+def test_live_view_mirror_can_be_disabled_and_rejects_non_boolean(tmp_path: Path) -> None:
+    path = tmp_path / "mirror.json"
+    layout = {
+        "photo_slots": [[10, 10 + index * 110, 100, 100] for index in range(4)]
+    }
+    path.write_text(
+        json.dumps({"layout": layout, "live_view_mirror": False}),
+        encoding="utf-8",
+    )
+    assert load_config(path, tmp_path, load_operator_settings=False).live_view_mirror is False
+
+    path.write_text(
+        json.dumps({"layout": layout, "live_view_mirror": "false"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="live_view_mirror"):
+        load_config(path, tmp_path, load_operator_settings=False)
 
 
 def test_printer_mode_loads_independently_of_project_operating_config(

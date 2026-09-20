@@ -1,14 +1,28 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
+from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QImage
 
 from camera.live_view_window import hide_dcc_live_view_window
+
+
+def _retryable_start_failure(exc: Exception) -> bool:
+    if isinstance(exc, HTTPError):
+        return exc.code in {408, 429} or 500 <= exc.code <= 599
+    if isinstance(exc, (TimeoutError, URLError, ConnectionError)):
+        return True
+    match = re.match(r"HTTP (\d{3}) from ", str(exc))
+    if match:
+        status = int(match.group(1))
+        return status in {408, 429} or 500 <= status <= 599
+    return False
 
 
 class LiveViewWorker(QObject):
@@ -65,9 +79,25 @@ class LiveViewWorker(QObject):
             # This runs only after capture preflight. Never use RemoteCmd or its
             # command lock for preview; a short HTTP failure must not block a shutter.
             self._logger.info("LiveView start requested: endpoint=%s", self.base_url)
-            data, status, content_type, elapsed_ms = self._get(
-                "/?CMD=LiveViewWnd_Show", 0.75, 16_384
-            )
+            for attempt in (1, 2):
+                try:
+                    data, status, content_type, elapsed_ms = self._get(
+                        "/?CMD=LiveViewWnd_Show", 0.75, 16_384
+                    )
+                    if attempt == 2:
+                        self._logger.info("LiveView start retry succeeded")
+                    break
+                except Exception as exc:
+                    if attempt == 1:
+                        self._logger.warning("LiveView first start failed: %s", exc)
+                        if _retryable_start_failure(exc):
+                            self._logger.info("LiveView start retry beginning after 0.2s")
+                            if self._stop_requested.wait(0.2):
+                                return
+                            continue
+                    else:
+                        self._logger.warning("LiveView start retry failed: %s", exc)
+                    raise
             started = True
             self._logger.info(
                 "LiveView start: endpoint=%s/?CMD=LiveViewWnd_Show, "

@@ -64,6 +64,19 @@ class FakeOpener:
         return FakeResponse(self.command_payload, "text/html;charset=utf-8")
 
 
+class FlakyStartOpener(FakeOpener):
+    def __init__(self, start_failures: int) -> None:
+        super().__init__()
+        self.start_failures = start_failures
+
+    def open(self, request, timeout: float):
+        if "LiveViewWnd_Show" in request.full_url and self.start_failures:
+            self.start_failures -= 1
+            self.paths.append(request.full_url)
+            raise TimeoutError("start timed out")
+        return super().open(request, timeout)
+
+
 def test_live_view_worker_starts_reads_and_stops() -> None:
     hidden: list[bool] = []
     worker = LiveViewWorker(interval_ms=1, window_hider=lambda: hidden.append(True) or "hidden")
@@ -80,6 +93,72 @@ def test_live_view_worker_starts_reads_and_stops() -> None:
     assert [path.rsplit("/", 1)[-1] for path in opener.paths] == [
         "?CMD=LiveViewWnd_Show", "liveview.jpg", "?CMD=LiveViewWnd_Hide"
     ]
+
+
+def test_live_view_start_timeout_retries_once_then_recovers(caplog) -> None:
+    worker = LiveViewWorker(interval_ms=1, window_hider=lambda: "hidden")
+    opener = FlakyStartOpener(start_failures=1)
+    worker._opener = opener
+    frames: list[bytes] = []
+    warnings: list[str] = []
+    worker.frame_received.connect(lambda frame: (frames.append(frame), worker.stop()))
+    worker.warning.connect(warnings.append)
+
+    with caplog.at_level("INFO", logger="dsm_photo_booth"):
+        worker.run()
+
+    assert frames == [opener.frame_payload]
+    assert not warnings
+    assert [path.rsplit("/", 1)[-1] for path in opener.paths] == [
+        "?CMD=LiveViewWnd_Show", "?CMD=LiveViewWnd_Show",
+        "liveview.jpg", "?CMD=LiveViewWnd_Hide",
+    ]
+    assert "LiveView first start failed" in caplog.text
+    assert "LiveView start retry beginning" in caplog.text
+    assert "LiveView start retry succeeded" in caplog.text
+
+
+def test_live_view_start_timeout_retries_only_once_then_gives_up(caplog) -> None:
+    worker = LiveViewWorker(interval_ms=1, window_hider=lambda: "hidden")
+    opener = FlakyStartOpener(start_failures=2)
+    worker._opener = opener
+    warnings: list[str] = []
+    worker.warning.connect(warnings.append)
+
+    with caplog.at_level("INFO", logger="dsm_photo_booth"):
+        worker.run()
+
+    assert len(warnings) == 1
+    assert [path.rsplit("/", 1)[-1] for path in opener.paths] == [
+        "?CMD=LiveViewWnd_Show", "?CMD=LiveViewWnd_Show",
+    ]
+    assert "LiveView start retry failed" in caplog.text
+    assert all("capture" not in path.lower() for path in opener.paths)
+
+
+def test_live_view_start_http_503_retries_once() -> None:
+    class HttpUnavailableOpener(FakeOpener):
+        def __init__(self) -> None:
+            super().__init__()
+            self.fail_first_start = True
+
+        def open(self, request, timeout: float):
+            if "LiveViewWnd_Show" in request.full_url and self.fail_first_start:
+                self.fail_first_start = False
+                self.paths.append(request.full_url)
+                response = FakeResponse(b"busy", "text/html")
+                response.status = 503
+                return response
+            return super().open(request, timeout)
+
+    worker = LiveViewWorker(interval_ms=1, window_hider=lambda: "hidden")
+    opener = HttpUnavailableOpener()
+    worker._opener = opener
+    frames: list[bytes] = []
+    worker.frame_received.connect(lambda frame: (frames.append(frame), worker.stop()))
+    worker.run()
+    assert frames == [opener.frame_payload]
+    assert sum("LiveViewWnd_Show" in path for path in opener.paths) == 2
 
 
 def test_live_view_accepts_realistic_html_command_response() -> None:
@@ -167,3 +246,28 @@ def test_preview_retains_source_ratio() -> None:
     assert abs(pixmap.width() / pixmap.height() - 4 / 3) < 0.01
     preview.clear_live_view()
     assert preview.label.text() == "CAMERA PREVIEW"
+
+
+def test_preview_mirror_only_changes_display_not_jpeg(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    image = QImage(80, 40, QImage.Format.Format_RGB32)
+    image.fill(QColor("red"))
+    for x in range(40, 80):
+        for y in range(40):
+            image.setPixelColor(x, y, QColor("blue"))
+    original = tmp_path / "original_01.jpg"
+    assert image.save(str(original), "JPEG", 100)
+    jpeg = original.read_bytes()
+
+    for mirror in (True, False):
+        preview = AspectRatioPreview(live_view_mirror=mirror)
+        preview.resize(700, 500)
+        preview.set_live_view_frame(jpeg)
+        app.processEvents()
+        displayed = preview._live_pixmap
+        assert displayed is not None
+        left = displayed.toImage().pixelColor(10, 20)
+        right = displayed.toImage().pixelColor(70, 20)
+        assert (left.blue() > left.red()) is mirror
+        assert (right.red() > right.blue()) is mirror
+        assert original.read_bytes() == jpeg

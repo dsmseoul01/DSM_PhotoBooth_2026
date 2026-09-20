@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 from core.config import load_config
 from photo.composer import PhotoComposer
@@ -73,3 +73,32 @@ def test_vertical_strip_keeps_two_identical_cuttable_copies(tmp_path: Path) -> N
         left = result.crop((0, 0, 600, 1800))
         right = result.crop((600, 0, 1200, 1800))
         assert ImageChops.difference(left, right).getbbox() is None
+
+
+def test_result_jpeg_keeps_source_left_right_orientation(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    config = load_config(
+        root / "config" / "config.json", root, load_operator_settings=False
+    )
+    source = tmp_path / "asymmetric.png"
+    photo = Image.new("RGB", (900, 600), "red")
+    ImageDraw.Draw(photo).rectangle((450, 0, 899, 599), fill="blue")
+    photo.save(source)
+    photo.close()
+    composer = PhotoComposer(
+        (1200, 1800),
+        config.output_dpi,
+        config.jpeg_quality,
+        config.layouts,
+        config.frame_path,
+    )
+    for layout_id in ("grid_2x2", "vertical_strip"):
+        output = composer.compose(
+            [source] * 4, tmp_path / f"{layout_id}_orientation.jpg", layout_id
+        )
+        x, y, width, height = config.layout_for(layout_id)["photo_slots"][0]
+        with Image.open(output) as result:
+            left = result.getpixel((x + width // 8, y + height // 2))
+            right = result.getpixel((x + width * 7 // 8, y + height // 2))
+            assert left[0] > left[2]
+            assert right[2] > right[0]

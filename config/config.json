@@ -25,6 +25,7 @@
   "camera_autofocus": false,
   "camera_transfer_mode": "pc_only",
   "live_view_enabled": true,
+  "live_view_mirror": true,
   "printer_mode": "mock",
   "printer_name": "Canon SELPHY CP1500",
   "mock_capture_delay_ms": 150,

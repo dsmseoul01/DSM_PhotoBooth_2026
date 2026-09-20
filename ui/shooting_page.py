@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPixmap, QTransform
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -15,8 +15,9 @@ from PySide6.QtWidgets import (
 class AspectRatioPreview(QWidget):
     """Keeps a clean 3:2 area ready for the future EOS 80D live view."""
 
-    def __init__(self) -> None:
+    def __init__(self, live_view_mirror: bool = True) -> None:
         super().__init__()
+        self.live_view_mirror = live_view_mirror
         self.setMinimumSize(360, 240)
         self.preview = QFrame(self)
         self.preview.setObjectName("preview")
@@ -31,6 +32,11 @@ class AspectRatioPreview(QWidget):
         pixmap = QPixmap()
         if not pixmap.loadFromData(jpeg, "JPEG"):
             return
+        if self.live_view_mirror:
+            pixmap = pixmap.transformed(
+                QTransform().scale(-1, 1),
+                Qt.TransformationMode.FastTransformation,
+            )
         self._live_pixmap = pixmap
         self._render_frame()
 
@@ -70,7 +76,7 @@ class ShootingPage(QWidget):
     home_requested = Signal()
     retry_requested = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, live_view_mirror: bool = True) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 24)
@@ -97,7 +103,7 @@ class ShootingPage(QWidget):
         progress_layout.addWidget(self.progress)
         progress_layout.addStretch(1)
         self.countdown.setFixedWidth(170)
-        self.preview = AspectRatioPreview()
+        self.preview = AspectRatioPreview(live_view_mirror=live_view_mirror)
         capture_row.addWidget(progress_panel)
         capture_row.addWidget(self.preview, 1)
         capture_row.addWidget(self.countdown)

@@ -128,7 +128,7 @@ class MainWindow(QMainWindow):
         self.admin_page = AdminPage()
         self.frame_selection_page = FrameSelectionPage()
         self.frame_design_page = FrameDesignPage()
-        self.shooting_page = ShootingPage()
+        self.shooting_page = ShootingPage(live_view_mirror=config.live_view_mirror)
         self.photo_selection_page = PhotoSelectionPage()
         self.result_page = ResultPage()
         self.result_page.set_max_print_copies(config.max_print_copies)
