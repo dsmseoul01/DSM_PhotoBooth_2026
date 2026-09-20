@@ -23,6 +23,7 @@ class PhotoComposer:
         jpeg_quality: int,
         layouts: dict[str, dict[str, Any]] | dict[str, Any],
         frame_path: Path,
+        mirror_photos: bool = False,
     ) -> None:
         self.canvas_size = canvas_size
         self.dpi = dpi
@@ -35,6 +36,7 @@ class PhotoComposer:
                 for layout_id, layout in layouts.items()
             }
         self.frame_path = frame_path
+        self.mirror_photos = mirror_photos
         self._logger = logging.getLogger("dsm_photo_booth")
 
     def compose(
@@ -159,7 +161,8 @@ class PhotoComposer:
                     target_width = max(1, round(width * scale_x))
                     target_height = max(1, round(height * scale_y))
                     fitted = fit_photo_to_slot(
-                        prepared_sources[index], (target_width, target_height)
+                        prepared_sources[index], (target_width, target_height),
+                        mirror=self.mirror_photos,
                     ).convert("RGBA")
                     canvas.alpha_composite(
                         fitted,

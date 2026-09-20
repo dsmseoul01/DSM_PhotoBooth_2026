@@ -26,11 +26,13 @@ class PhotoChoiceCard(QFrame):
     clicked = Signal(int)
 
     def __init__(
-        self, index: int, path: Path, slot_size: tuple[int, int] | None = None
+        self, index: int, path: Path, slot_size: tuple[int, int] | None = None,
+        mirror_photos: bool = False,
     ) -> None:
         super().__init__()
         self.index = index
         self.path = path
+        self.mirror_photos = mirror_photos
         self._source_pixmap = self._load_thumbnail(slot_size)
         self.setObjectName("photoChoiceCard")
         self.setProperty("photoSelected", False)
@@ -70,7 +72,9 @@ class PhotoChoiceCard(QFrame):
                 source.draft("RGB", (slot_size[0] * 2, slot_size[1] * 2))
                 prepared = ImageOps.exif_transpose(source).convert("RGB")
             try:
-                fitted = fit_photo_to_slot(prepared, slot_size)
+                fitted = fit_photo_to_slot(
+                    prepared, slot_size, mirror=self.mirror_photos
+                )
                 try:
                     encoded = BytesIO()
                     fitted.save(encoded, "PNG")
@@ -196,8 +200,9 @@ class PhotoSelectionPage(QWidget):
     selection_confirmed = Signal(object)
     selection_changed = Signal(object)
 
-    def __init__(self) -> None:
+    def __init__(self, mirror_photos: bool = False) -> None:
         super().__init__()
+        self.mirror_photos = mirror_photos
         self.model: PhotoSelection | None = None
         self.cards: list[PhotoChoiceCard] = []
         self._preview_pixmap = QPixmap()
@@ -246,7 +251,9 @@ class PhotoSelectionPage(QWidget):
         self.model = PhotoSelection(paths, required_count)
         self.cards = []
         for index, path in enumerate(paths):
-            card = PhotoChoiceCard(index, path, self._thumbnail_slot_size)
+            card = PhotoChoiceCard(
+                index, path, self._thumbnail_slot_size, self.mirror_photos
+            )
             card.clicked.connect(self.select_index)
             self.grid.addWidget(card, index // 2, index % 2)
             self.cards.append(card)

@@ -118,6 +118,7 @@ class MainWindow(QMainWindow):
             config.jpeg_quality,
             config.layouts,
             config.frame_path,
+            mirror_photos=config.live_view_mirror,
         )
 
         self.setWindowTitle("DSM PHOTO BOOTH")
@@ -131,7 +132,9 @@ class MainWindow(QMainWindow):
         self.frame_selection_page = FrameSelectionPage()
         self.frame_design_page = FrameDesignPage()
         self.shooting_page = ShootingPage(live_view_mirror=config.live_view_mirror)
-        self.photo_selection_page = PhotoSelectionPage()
+        self.photo_selection_page = PhotoSelectionPage(
+            mirror_photos=config.live_view_mirror
+        )
         self.result_page = ResultPage()
         self.result_page.set_max_print_copies(config.max_print_copies)
         self.stack.addWidget(self.waiting_page)

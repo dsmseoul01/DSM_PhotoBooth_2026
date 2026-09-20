@@ -17,8 +17,10 @@ from ui.photo_selection_page import PhotoSelectionPage
     ("layout_id", "slot_size"),
     [("grid_2x2", (520, 720)), ("vertical_strip", (500, 350))],
 )
+@pytest.mark.parametrize("mirror_photos", [False, True])
 def test_choice_thumbnail_matches_final_slot_center_crop(
-    tmp_path: Path, layout_id: str, slot_size: tuple[int, int]
+    tmp_path: Path, layout_id: str, slot_size: tuple[int, int],
+    mirror_photos: bool,
 ) -> None:
     app = QApplication.instance() or QApplication([])
     root = Path(__file__).resolve().parents[1]
@@ -35,7 +37,7 @@ def test_choice_thumbnail_matches_final_slot_center_crop(
     source.close()
     original_bytes = source_path.read_bytes()
 
-    page = PhotoSelectionPage()
+    page = PhotoSelectionPage(mirror_photos=mirror_photos)
     page.set_preview_layout(
         layout["photo_slots"], layout["copy_offsets"], (1200, 1800)
     )
@@ -62,6 +64,7 @@ def test_choice_thumbnail_matches_final_slot_center_crop(
             config.jpeg_quality,
             config.layouts,
             config.frame_path,
+            mirror_photos=mirror_photos,
         )
         result = composer.render_neutral_preview(
             [source_path] * 4, layout_id, preview_size=(1200, 1800)
@@ -76,6 +79,10 @@ def test_choice_thumbnail_matches_final_slot_center_crop(
                     thumbnail.convert("RGB").crop(interior),
                     slot.crop(interior),
                 ).getbbox() is None
+                left = thumbnail.getpixel((2, height // 2))[:3]
+                right = thumbnail.getpixel((width - 3, height // 2))[:3]
+                assert (left[2] > left[0]) is mirror_photos
+                assert (right[0] > right[2]) is mirror_photos
             finally:
                 slot.close()
         finally:
