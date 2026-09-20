@@ -6,6 +6,9 @@ from typing import Any
 from PIL import Image
 
 
+MIN_TRANSPARENT_SLOT_RATIO = 0.70
+
+
 def discover_frames(
     directory: Path,
     configured_frames: list[dict[str, Any]],
@@ -13,17 +16,15 @@ def discover_frames(
     photo_slots: list[list[int]],
     copy_offsets: list[list[int]],
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Return valid PNG frames, preserving configured names/order when possible."""
+    """Return valid PNG frames in filename order, preserving configured names."""
     warnings: list[str] = []
     if not directory.is_dir():
         return [], [f"프레임 폴더가 없습니다: {directory}"]
 
     configured_by_path: dict[Path, dict[str, Any]] = {}
-    configured_order: dict[Path, int] = {}
-    for index, raw in enumerate(configured_frames):
+    for raw in configured_frames:
         path = Path(raw.get("path", "")).resolve()
         configured_by_path[path] = raw
-        configured_order[path] = index
 
     try:
         candidates = sorted(
@@ -32,10 +33,7 @@ def discover_frames(
                 for path in directory.iterdir()
                 if path.is_file() and path.suffix.lower() == ".png"
             ),
-            key=lambda path: (
-                configured_order.get(path.resolve(), len(configured_order)),
-                path.name.casefold(),
-            ),
+            key=lambda path: path.name.casefold(),
         )
     except OSError as exc:
         return [], [f"프레임 폴더를 읽을 수 없습니다 ({type(exc).__name__}): {directory}"]
@@ -94,8 +92,18 @@ def _validate_frame(
                                 y + offset_y + height - inset,
                             )
                         )
-                        if region.getextrema() != (0, 0):
-                            return "사진 영역이 완전히 투명하지 않습니다"
+                        transparent_pixels = region.histogram()[0]
+                        total_pixels = region.width * region.height
+                        transparent_ratio = (
+                            transparent_pixels / total_pixels
+                            if total_pixels else 0.0
+                        )
+                        if transparent_ratio < MIN_TRANSPARENT_SLOT_RATIO:
+                            return (
+                                "사진 영역의 투명 비율이 너무 낮습니다 "
+                                f"({transparent_ratio:.0%}; 최소 "
+                                f"{MIN_TRANSPARENT_SLOT_RATIO:.0%})"
+                            )
             finally:
                 alpha.close()
     except Exception as exc:

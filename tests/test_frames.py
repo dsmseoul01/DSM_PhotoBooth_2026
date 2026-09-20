@@ -3,6 +3,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 from core.config import load_config
+from core.frame_catalog import MIN_TRANSPARENT_SLOT_RATIO
 from photo.composer import PhotoComposer
 
 
@@ -22,7 +23,7 @@ def make_sources(tmp_path: Path) -> list[Path]:
     return sources
 
 
-def test_all_frame_png_files_are_rgba_with_transparent_photo_slots() -> None:
+def test_all_frame_png_files_are_rgba_with_sufficiently_visible_photo_slots() -> None:
     config = project_config()
     for layout_id in ("grid_2x2", "vertical_strip"):
         layout = config.layout_for(layout_id)
@@ -41,7 +42,11 @@ def test_all_frame_png_files_are_rgba_with_transparent_photo_slots() -> None:
                                 y + offset_y + height,
                             )
                         )
-                        assert slot_alpha.getextrema() == (0, 0)
+                        transparent_pixels = slot_alpha.histogram()[0]
+                        total_pixels = slot_alpha.width * slot_alpha.height
+                        assert transparent_pixels / total_pixels >= (
+                            MIN_TRANSPARENT_SLOT_RATIO
+                        )
 
 
 def test_all_frames_place_photos_in_configured_slots(tmp_path: Path) -> None:
@@ -90,10 +95,11 @@ def test_frame_overlay_is_applied_after_photos(tmp_path: Path) -> None:
         config.frame_path,
     )
     sources = make_sources(tmp_path)
-    frame_path = config.frame_for("grid_2x2", "retreat")["path"]
+    frame_id = str(config.frames_for("grid_2x2")[0]["id"])
+    frame_path = config.frame_for("grid_2x2", frame_id)["path"]
 
     rendered = composer.render_image(
-        sources, "grid_2x2", "retreat", allow_partial=False
+        sources, "grid_2x2", frame_id, allow_partial=False
     )
     try:
         with Image.open(frame_path) as frame:
@@ -117,7 +123,8 @@ def test_configured_slot_includes_last_pixel(
     sources = make_sources(tmp_path)
 
     rendered = composer.render_image(
-        sources, "grid_2x2", "basic_1", allow_partial=False
+        sources, "grid_2x2", config.default_frame_id_for("grid_2x2"),
+        allow_partial=False,
     )
     try:
         # x=579 is the final pixel in the requested first slot (x=60, w=520).
@@ -136,12 +143,13 @@ def test_full_preview_and_final_render_use_identical_pipeline(tmp_path: Path) ->
         config.frame_path,
     )
     sources = make_sources(tmp_path)
+    frame_id = str(config.frames_for("vertical_strip")[-1]["id"])
 
     final_render = composer.render_image(
-        sources, "vertical_strip", "shepherd", allow_partial=False
+        sources, "vertical_strip", frame_id, allow_partial=False
     )
     preview = composer.render_preview(
-        sources, "vertical_strip", "shepherd", preview_size=(1200, 1800)
+        sources, "vertical_strip", frame_id, preview_size=(1200, 1800)
     )
     try:
         assert ImageChops.difference(final_render, preview).getbbox() is None

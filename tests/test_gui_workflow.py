@@ -109,7 +109,9 @@ def select_photos_and_finish(
         label.text() for label in window.frame_design_page.findChildren(QLabel)
     ]
     assert not any("방금 고른 사진으로 비교해 보세요" in text for text in frame_texts)
-    assert len(window.frame_design_page.cards) == 4
+    assert len(window.frame_design_page.cards) == len(
+        window.config.frames_for(window._selected_layout_id)
+    )
     assert window._selected_photo_paths == [page.model.photos[index] for index in order]
     assert all(
         not card.source_preview.isNull()
@@ -713,7 +715,9 @@ def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> No
 
     page.confirm_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.frame_design_page)
-    window.frame_design_page.select_frame("basic_1")
+    window.frame_design_page.select_frame(
+        window.config.default_frame_id_for("grid_2x2")
+    )
     window.frame_design_page.capture_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
     assert list((tmp_path / "sessions").glob("*/result.jpg"))
