@@ -6,6 +6,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from photo.crop import fit_photo_to_slot
+
 
 class CompositionError(RuntimeError):
     pass
@@ -156,11 +158,8 @@ class PhotoComposer:
                     x, y, width, height = rectangle
                     target_width = max(1, round(width * scale_x))
                     target_height = max(1, round(height * scale_y))
-                    fitted = ImageOps.fit(
-                        prepared_sources[index],
-                        (target_width, target_height),
-                        method=Image.Resampling.LANCZOS,
-                        centering=(0.5, 0.5),
+                    fitted = fit_photo_to_slot(
+                        prepared_sources[index], (target_width, target_height)
                     ).convert("RGBA")
                     canvas.alpha_composite(
                         fitted,

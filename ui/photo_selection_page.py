@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from io import BytesIO
+import logging
 from pathlib import Path
 
+from PIL import Image, ImageOps
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
@@ -16,15 +19,19 @@ from PySide6.QtWidgets import (
 )
 
 from core.photo_selection import PhotoSelection
+from photo.crop import fit_photo_to_slot
 
 
 class PhotoChoiceCard(QFrame):
     clicked = Signal(int)
 
-    def __init__(self, index: int, path: Path) -> None:
+    def __init__(
+        self, index: int, path: Path, slot_size: tuple[int, int] | None = None
+    ) -> None:
         super().__init__()
         self.index = index
-        self._source_pixmap = QPixmap(str(path))
+        self.path = path
+        self._source_pixmap = self._load_thumbnail(slot_size)
         self.setObjectName("photoChoiceCard")
         self.setProperty("photoSelected", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -54,6 +61,35 @@ class PhotoChoiceCard(QFrame):
         self.badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.badge.hide()
         layout.addWidget(self.thumbnail, 1)
+
+    def _load_thumbnail(self, slot_size: tuple[int, int] | None) -> QPixmap:
+        if slot_size is None:
+            return QPixmap(str(self.path))
+        try:
+            with Image.open(self.path) as source:
+                source.draft("RGB", (slot_size[0] * 2, slot_size[1] * 2))
+                prepared = ImageOps.exif_transpose(source).convert("RGB")
+            try:
+                fitted = fit_photo_to_slot(prepared, slot_size)
+                try:
+                    encoded = BytesIO()
+                    fitted.save(encoded, "PNG")
+                finally:
+                    fitted.close()
+            finally:
+                prepared.close()
+            pixmap = QPixmap()
+            if pixmap.loadFromData(encoded.getvalue(), "PNG"):
+                return pixmap
+        except (OSError, ValueError):
+            logging.getLogger("dsm_photo_booth").exception(
+                "사진 선택 썸네일 crop 실패: %s", self.path
+            )
+        return QPixmap(str(self.path))
+
+    def set_slot_size(self, slot_size: tuple[int, int] | None) -> None:
+        self._source_pixmap = self._load_thumbnail(slot_size)
+        self._refresh_thumbnail()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -165,6 +201,7 @@ class PhotoSelectionPage(QWidget):
         self.model: PhotoSelection | None = None
         self.cards: list[PhotoChoiceCard] = []
         self._preview_pixmap = QPixmap()
+        self._thumbnail_slot_size: tuple[int, int] | None = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(24, 20, 24, 24)
         outer.setSpacing(14)
@@ -209,7 +246,7 @@ class PhotoSelectionPage(QWidget):
         self.model = PhotoSelection(paths, required_count)
         self.cards = []
         for index, path in enumerate(paths):
-            card = PhotoChoiceCard(index, path)
+            card = PhotoChoiceCard(index, path, self._thumbnail_slot_size)
             card.clicked.connect(self.select_index)
             self.grid.addWidget(card, index // 2, index % 2)
             self.cards.append(card)
@@ -222,6 +259,12 @@ class PhotoSelectionPage(QWidget):
         copy_offsets: list[list[int]] | list[tuple[int, int]],
         canvas_size: tuple[int, int],
     ) -> None:
+        self._thumbnail_slot_size = (
+            (int(photo_slots[0][2]), int(photo_slots[0][3]))
+            if photo_slots else None
+        )
+        for card in self.cards:
+            card.set_slot_size(self._thumbnail_slot_size)
         self.final_preview.set_slot_regions(
             photo_slots,
             copy_offsets,
@@ -258,6 +301,7 @@ class PhotoSelectionPage(QWidget):
                 item.widget().deleteLater()
         self.model = None
         self.cards = []
+        self._thumbnail_slot_size = None
         self._preview_pixmap = QPixmap()
         self.final_preview.setPixmap(QPixmap())
         self.final_preview.setText("사진을 순서대로 선택해 주세요")
