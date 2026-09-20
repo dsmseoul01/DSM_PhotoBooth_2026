@@ -17,3 +17,9 @@ logs/
 data/
 sessions/*
 !sessions/.gitkeep
+# Server-only secrets (the example template may be committed).
+supabase/functions/.env
+supabase/functions/.env.*
+!supabase/functions/.env.example
+supabase/.temp/
+node_modules/

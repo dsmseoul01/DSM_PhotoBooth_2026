@@ -1,0 +1,8 @@
+project_id = "dsm-photobooth"
+
+# These functions use their own scoped kiosk/cron credentials, not a user JWT.
+[functions.photo-upload]
+verify_jwt = false
+
+[functions.photo-cleanup]
+verify_jwt = false
