@@ -51,7 +51,6 @@ def wait_until(
 
 def close_test_window(window: MainWindow) -> None:
     window._confirm_close = lambda: True
-    window._show_busy_close_warning = lambda: None
     assert window.close()
 
 
@@ -152,6 +151,9 @@ def test_full_gui_capture_and_mock_print_flow(
     assert window.frame_selection_page.cards[layout_id].property("cardSelected")
     assert window.frame_selection_page.capture_button.isEnabled()
     window.frame_selection_page.capture_button.click()
+    assert window.shooting_page.preview._crop_aspect == (
+        (13, 18) if layout_id == "grid_2x2" else (10, 7)
+    )
     assert window._camera.is_live_view_active()
     select_photos_and_finish(app, window)
 
@@ -279,7 +281,7 @@ def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None
     assert window.admin_page.contact_session_count_label.text() == (
         "전달 신청 세션 1건"
     )
-    assert window.result_page.receive_button.text() == "연락처로 사진 받기"
+    assert window.result_page.receive_button.text() == "사진 QR로 받기"
     assert window.result_page.receive_button.objectName() == "compactSecondary"
     assert window.result_page.retake_button.text() == "처음으로"
     assert window.result_page.retake_button.objectName() == "secondary"
@@ -710,7 +712,7 @@ def test_result_home_preserves_session_and_resets_ui(tmp_path: Path) -> None:
     close_test_window(window)
 
 
-def test_close_is_blocked_while_capture_thread_is_active(tmp_path: Path) -> None:
+def test_close_during_capture_uses_confirmation_and_stops_thread(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     config = replace(
         fast_config(tmp_path),
@@ -722,17 +724,16 @@ def test_close_is_blocked_while_capture_thread_is_active(tmp_path: Path) -> None
     window.start_capture("grid_2x2")
     thread = window._thread
     assert thread is not None
-    warnings: list[bool] = []
-    window._show_busy_close_warning = lambda: warnings.append(True)
+    decisions = iter((False, True))
+    window._confirm_close = lambda: next(decisions)
 
     assert not window.close()
     app.processEvents()
-
-    assert warnings == [True]
     assert thread.isRunning()
-    assert window.cancel_capture_and_return_home()
-    wait_until(app, lambda: window._thread is None)
-    close_test_window(window)
+    assert window.close()
+    app.processEvents()
+    assert not thread.isRunning()
+    assert not window._camera.is_connected()
 
 
 def test_close_cancel_keeps_window_and_exit_reuses_cleanup(tmp_path: Path) -> None:

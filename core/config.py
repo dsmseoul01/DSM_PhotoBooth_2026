@@ -50,6 +50,8 @@ class AppConfig:
     live_view_enabled: bool = False
     live_view_mirror: bool = True
     camera_transfer_mode: str = "pc_and_camera"
+    qr_upload_enabled: bool = False
+    qr_upload_endpoint: str = ""
 
     @property
     def countdown_start(self) -> int:
@@ -158,6 +160,8 @@ def load_config(
         raise ValueError("live_view_enabled는 true 또는 false여야 합니다.")
     if not isinstance(data.get("live_view_mirror", True), bool):
         raise ValueError("live_view_mirror는 true 또는 false여야 합니다.")
+    if not isinstance(data.get("qr_upload_enabled", False), bool):
+        raise ValueError("qr_upload_enabled는 true 또는 false여야 합니다.")
     if not layouts:
         legacy_layout = dict(data.get("layout", {}))
         layouts = {"vertical_strip": legacy_layout}
@@ -264,5 +268,7 @@ def load_config(
         camera_transfer_mode=camera_transfer_mode,
         live_view_enabled=data.get("live_view_enabled", False),
         live_view_mirror=data.get("live_view_mirror", True),
+        qr_upload_enabled=data.get("qr_upload_enabled", False),
+        qr_upload_endpoint=str(data.get("qr_upload_endpoint", "")).strip(),
         **camera_timeouts,
     )

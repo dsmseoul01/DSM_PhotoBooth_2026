@@ -26,7 +26,7 @@
   "camera_transfer_mode": "pc_only",
   "live_view_enabled": true,
   "live_view_mirror": true,
-  "printer_mode": "mock",
+  "printer_mode": "real",
   "printer_name": "Canon SELPHY CP1500",
   "mock_capture_delay_ms": 150,
   "mock_print_delay_ms": 700,
@@ -35,6 +35,8 @@
   "admin_pin": "1234",
   "operator_settings_path": "config/operator_settings.json",
   "contact_database_path": "data/contact_requests.sqlite3",
+  "qr_upload_enabled": true,
+  "qr_upload_endpoint": "https://cnrcdsrjinygmssylotg.supabase.co/functions/v1/photo-upload",
   "default_layout_id": "grid_2x2",
   "layouts": {
     "grid_2x2": {

@@ -28,12 +28,15 @@ class ResultPreviewLabel(QLabel):
 class ResultPage(QWidget):
     retake_requested = Signal()
     print_requested = Signal()
-    receive_requested = Signal()
+    qr_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self._pixmap = QPixmap()
         self._result_path: Path | None = None
+        self._qr_requested = False
+        self._qr_state = "unavailable"
+        self._qr_png = b""
         self.selected_print_copies = 1
         self.max_print_copies = 1
         self.total_printed_copies = 0
@@ -77,6 +80,28 @@ class ResultPage(QWidget):
         self.delivery_status = QLabel()
         self.delivery_status.setObjectName("deliveryStatus")
         self.delivery_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delivery_status.setWordWrap(True)
+
+        self.qr_panel = QFrame()
+        self.qr_panel.setObjectName("resultQrPanel")
+        qr_layout = QVBoxLayout(self.qr_panel)
+        qr_layout.setContentsMargins(12, 10, 12, 10)
+        qr_layout.setSpacing(6)
+        qr_title = QLabel("휴대폰으로 사진 받기")
+        qr_title.setObjectName("qrTitle")
+        qr_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qr_image = QLabel()
+        self.qr_image.setObjectName("qrImage")
+        self.qr_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qr_image.setFixedSize(180, 180)
+        qr_guide = QLabel("휴대폰 카메라로 QR을 스캔해 사진을 저장하세요.\n사진 링크는 24시간 동안 사용할 수 있습니다.")
+        qr_guide.setObjectName("qrGuide")
+        qr_guide.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qr_guide.setWordWrap(True)
+        qr_layout.addWidget(qr_title)
+        qr_layout.addWidget(self.qr_image, 0, Qt.AlignmentFlag.AlignCenter)
+        qr_layout.addWidget(qr_guide)
+        self.qr_panel.hide()
 
         copy_controls = QHBoxLayout()
         copy_controls.setSpacing(14)
@@ -100,9 +125,9 @@ class ResultPage(QWidget):
 
         receive_actions = QHBoxLayout()
         receive_actions.addStretch(1)
-        self.receive_button = QPushButton("연락처로 사진 받기")
+        self.receive_button = QPushButton("사진 QR로 받기")
         self.receive_button.setObjectName("compactSecondary")
-        self.receive_button.clicked.connect(self.receive_requested)
+        self.receive_button.clicked.connect(self.request_qr)
         receive_actions.addWidget(self.receive_button)
         receive_actions.addStretch(1)
 
@@ -141,6 +166,7 @@ class ResultPage(QWidget):
         action_layout.addSpacing(22)
         action_layout.addLayout(receive_actions)
         action_layout.addWidget(self.delivery_status)
+        action_layout.addWidget(self.qr_panel)
         action_layout.addSpacing(48)
         action_layout.addWidget(print_panel)
         action_layout.addStretch(1)
@@ -164,6 +190,7 @@ class ResultPage(QWidget):
         self.status_label.setText("사진이 안전하게 저장되었습니다")
         self.print_status.clear()
         self.delivery_status.clear()
+        self.reset_qr()
         self.selected_print_copies = 1
         self.total_printed_copies = 0
         self._set_print_button_mode(False)
@@ -179,6 +206,7 @@ class ResultPage(QWidget):
         self.cut_guide_label.setVisible(layout_id == "vertical_strip")
         self.print_status.clear()
         self.delivery_status.clear()
+        self.reset_qr()
         self.selected_print_copies = 1
         self.total_printed_copies = 0
         self._set_print_button_mode(False)
@@ -255,8 +283,55 @@ class ResultPage(QWidget):
         self.print_status.setText(message)
         self.set_actions_enabled(True)
 
-    def show_delivery_complete(self) -> None:
-        self.delivery_status.setText("사진 전달 신청이 완료되었습니다")
+    def reset_qr(self) -> None:
+        self._qr_requested = False
+        self._qr_state = "unavailable"
+        self._qr_png = b""
+        self.qr_image.clear()
+        self.qr_panel.hide()
+        self.delivery_status.clear()
+
+    def set_qr_uploading(self) -> None:
+        self._qr_state = "uploading"
+
+    def set_qr_ready(self, qr_png: bytes) -> None:
+        self._qr_state = "ready"
+        self._qr_png = qr_png
+        if self._qr_requested:
+            self._display_qr()
+
+    def set_qr_unavailable(self) -> None:
+        self._qr_state = "unavailable"
+        self.qr_panel.hide()
+        if self._qr_requested:
+            self.delivery_status.setText(
+                "QR 사진 다운로드를 현재 사용할 수 없습니다.\n사진은 정상적으로 저장되었습니다."
+            )
+
+    def request_qr(self) -> None:
+        self._qr_requested = True
+        if self._qr_state == "ready":
+            self._display_qr()
+        elif self._qr_state == "uploading":
+            self.delivery_status.setText("사진 다운로드 QR을 준비하고 있습니다.")
+        else:
+            self.set_qr_unavailable()
+        self.qr_requested.emit()
+
+    def _display_qr(self) -> None:
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(self._qr_png, "PNG"):
+            self.set_qr_unavailable()
+            return
+        self.qr_image.setPixmap(
+            pixmap.scaled(
+                self.qr_image.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        self.delivery_status.clear()
+        self.qr_panel.show()
 
     def _update_copy_controls(self) -> None:
         self.copy_count_label.setText(str(self.selected_print_copies))

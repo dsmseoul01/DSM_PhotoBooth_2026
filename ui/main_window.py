@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import replace
 from datetime import datetime
@@ -19,7 +20,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
-    QDialog,
     QFileDialog,
     QInputDialog,
     QLineEdit,
@@ -33,6 +33,7 @@ from camera.base import CameraController, CameraState
 from camera.factory import create_camera
 from core.config import AppConfig
 from core.contact_repository import SQLiteContactRepository
+from core.photo_uploader import HttpPhotoUploader
 from core.operator_settings import OperatorSettings, OperatorSettingsStore
 from core.session import PhotoSession, SessionManager
 from photo.composer import PhotoComposer
@@ -40,8 +41,7 @@ from printer.base import PrinterController
 from printer.mock_controller import MockPrinterController
 from printer.windows_controller import WindowsPrinterController
 from ui.admin_page import AdminPage
-from ui.contact_dialog import ContactDialog
-from ui.dialogs import ask_user_confirmation, show_user_warning
+from ui.dialogs import ask_user_confirmation
 from ui.frame_design_page import FrameDesignPage
 from ui.frame_selection_page import FrameSelectionPage
 from ui.photo_selection_page import PhotoSelectionPage
@@ -55,6 +55,7 @@ from workers.compose_worker import ComposeWorker
 from workers.frame_preview_worker import FramePreviewWorker
 from workers.live_view_worker import LiveViewWorker
 from workers.print_worker import PrintWorker
+from workers.upload_worker import UploadWorker
 
 
 class MainWindow(QMainWindow):
@@ -83,6 +84,7 @@ class MainWindow(QMainWindow):
         self._compose_worker: ComposeWorker | None = None
         self._frame_preview_thread: QThread | None = None
         self._frame_preview_worker: FramePreviewWorker | None = None
+        self._upload_jobs: dict[str, tuple[QThread, UploadWorker]] = {}
         self._pending_result_path: Path | None = None
         self._pending_selection_paths: list[Path] = []
         self._pending_capture_error = ""
@@ -184,7 +186,6 @@ class MainWindow(QMainWindow):
         )
         self.result_page.retake_requested.connect(self.return_home_after_result)
         self.result_page.print_requested.connect(self.start_print)
-        self.result_page.receive_requested.connect(self.open_contact_dialog)
         self._connect_camera()
         self._connect_printer()
         self.show_waiting()
@@ -581,6 +582,10 @@ class MainWindow(QMainWindow):
             self._logger.exception("지원하지 않는 레이아웃 선택: %s", selected_layout_id)
             return
         self._selected_layout_id = selected_layout_id
+        _, _, slot_width, slot_height = self.config.layout_for(selected_layout_id)[
+            "photo_slots"
+        ][0]
+        self.shooting_page.preview.set_crop_aspect(slot_width, slot_height)
         self._selected_frame_id = ""
         self._selected_photo_paths = []
         self.frame_design_page.reset()
@@ -915,6 +920,63 @@ class MainWindow(QMainWindow):
             self._selected_layout_id,
         )
         self._show_user_page(self.result_page)
+        self._start_qr_upload()
+
+    def _start_qr_upload(self) -> None:
+        session = self._current_session
+        result_path = self._current_result_path
+        if session is None or result_path is None:
+            return
+        key = os.environ.get("PHOTOBOOTH_DEVICE_KEY", "")
+        if not self.config.qr_upload_enabled or not key:
+            self._logger.info("QR 업로드 비활성화: 설정 또는 기기 인증키 없음")
+            self.result_page.set_qr_unavailable()
+            return
+        try:
+            uploader = HttpPhotoUploader(self.config.qr_upload_endpoint, key)
+        except ValueError:
+            self._logger.warning("QR 업로드 비활성화: HTTPS endpoint 설정 오류")
+            self.result_page.set_qr_unavailable()
+            return
+        self.result_page.set_qr_uploading()
+        thread = QThread(self)
+        worker = UploadWorker(session.session_id, result_path, uploader)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_upload_completed)
+        worker.failed.connect(self._on_upload_failed)
+        worker.finished.connect(thread.quit, Qt.ConnectionType.DirectConnection)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(
+            lambda sid=session.session_id: self._on_upload_thread_finished(sid)
+        )
+        thread.finished.connect(thread.deleteLater)
+        self._upload_jobs[session.session_id] = (thread, worker)
+        self._logger.info("QR 업로드 시작: session=%s", session.session_id)
+        thread.start()
+
+    @Slot(str, object, bytes)
+    def _on_upload_completed(self, session_id: str, _info: object, qr_png: bytes) -> None:
+        self._logger.info("QR 업로드 완료: session=%s", session_id)
+        if (
+            self._current_session is not None
+            and self._current_session.session_id == session_id
+            and self._current_result_path is not None
+        ):
+            self.result_page.set_qr_ready(qr_png)
+
+    @Slot(str, str)
+    def _on_upload_failed(self, session_id: str, reason: str) -> None:
+        self._logger.warning("QR 업로드 실패: session=%s, reason=%s", session_id, reason)
+        if (
+            self._current_session is not None
+            and self._current_session.session_id == session_id
+            and self._current_result_path is not None
+        ):
+            self.result_page.set_qr_unavailable()
+
+    def _on_upload_thread_finished(self, session_id: str) -> None:
+        self._upload_jobs.pop(session_id, None)
 
     @Slot()
     def return_home_after_result(self) -> None:
@@ -1024,43 +1086,6 @@ class MainWindow(QMainWindow):
             self._logger.exception("Live View 종료 실패")
 
     @Slot()
-    def open_contact_dialog(self) -> None:
-        if (
-            self._is_busy()
-            or self._current_session is None
-            or self._current_result_path is None
-        ):
-            return
-        if self._contact_repository is None:
-            self.result_page.delivery_status.setText(
-                "연락처를 저장할 수 없습니다. 관리자에게 알려 주세요."
-            )
-            return
-        dialog = ContactDialog(self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            saved_count = self._contact_repository.save_request(
-                self._current_session.session_id,
-                self._current_result_path,
-                dialog.phone_numbers,
-            )
-            self._logger.info(
-                "사진 전달 신청 저장: session=%s, contacts=%s",
-                self._current_session.session_id,
-                saved_count,
-            )
-            self.result_page.show_delivery_complete()
-        except Exception:
-            self._logger.exception(
-                "사진 전달 신청 저장 실패: session=%s",
-                self._current_session.session_id,
-            )
-            self.result_page.delivery_status.setText(
-                "신청을 저장하지 못했습니다. 관리자에게 알려 주세요."
-            )
-
-    @Slot()
     def start_print(self) -> None:
         if (
             self._print_thread is not None
@@ -1148,66 +1173,42 @@ class MainWindow(QMainWindow):
             self,
             window_title="프로그램 종료",
             heading="프로그램을 종료할까요?",
-            body="촬영 또는 인쇄 작업 중이라면 완료 후 종료해 주세요.",
+            body="진행 중인 작업은 완료되지 않을 수 있습니다. 이미 저장된 사진은 보존됩니다.",
             accept_text="종료",
             default_accept=True,
         )
 
-    def _show_busy_close_warning(self) -> None:
-        show_user_warning(
-            self,
-            window_title="작업 진행 중",
-            message=(
-                "현재 촬영·합성·인쇄 작업이 진행 중입니다.\n"
-                "작업이 완료된 후 다시 종료해 주세요."
-            ),
-        )
+    def _finish_thread_for_exit(
+        self, thread: QThread | None, label: str, timeout_ms: int = 3000
+    ) -> None:
+        if thread is None:
+            return
+        thread.quit()
+        if not thread.wait(timeout_ms):
+            self._logger.error("%s 작업이 제한 시간 안에 종료되지 않아 프로세스를 종료함", label)
+            os._exit(1)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        if self._is_busy():
-            self._apply_cursor_visibility(force_visible=True)
-            self._show_busy_close_warning()
-            self._apply_cursor_visibility()
-            event.ignore()
-            return
         self._apply_cursor_visibility(force_visible=True)
         if not self._confirm_close():
             self._apply_cursor_visibility()
             event.ignore()
             return
+        for thread, _worker in tuple(self._upload_jobs.values()):
+            thread.quit()
+            if not thread.wait(12000):
+                self._logger.warning("QR 업로드 종료 대기 중; 창 종료를 보류합니다")
+                event.ignore()
+                return
         if self._worker is not None:
             self._worker.cancel()
-        if self._thread is not None:
-            self._thread.quit()
-            if not self._thread.wait(3000):
-                self._logger.error("촬영 작업이 제한 시간 안에 종료되지 않음")
-                event.ignore()
-                return
-        if self._print_thread is not None:
-            self._print_thread.quit()
-            if not self._print_thread.wait(3000):
-                self._logger.error("인쇄 작업이 제한 시간 안에 종료되지 않음")
-                event.ignore()
-                return
-        if self._compose_thread is not None:
-            self._compose_thread.quit()
-            if not self._compose_thread.wait(3000):
-                self._logger.error("합성 작업이 제한 시간 안에 종료되지 않음")
-                event.ignore()
-                return
-        if self._frame_preview_thread is not None:
-            self._frame_preview_thread.quit()
-            if not self._frame_preview_thread.wait(3000):
-                self._logger.error("프레임 미리보기 작업이 제한 시간 안에 종료되지 않음")
-                event.ignore()
-                return
+        self._finish_thread_for_exit(self._thread, "촬영")
+        self._finish_thread_for_exit(self._print_thread, "인쇄")
+        self._finish_thread_for_exit(self._compose_thread, "합성")
+        self._finish_thread_for_exit(self._frame_preview_thread, "프레임 미리보기")
+        self._finish_thread_for_exit(self._camera_thread, "카메라 연결 확인")
         self._stop_live_view()
-        if self._live_view_thread is not None:
-            self._live_view_thread.quit()
-            if not self._live_view_thread.wait(2500):
-                self._logger.error("Live View 작업이 제한 시간 안에 종료되지 않음")
-                event.ignore()
-                return
+        self._finish_thread_for_exit(self._live_view_thread, "Live View", 2500)
         self._camera.disconnect()
         self._camera_state = CameraState.DISCONNECTED
         self._printer.disconnect()

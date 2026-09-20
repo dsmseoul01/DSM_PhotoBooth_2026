@@ -258,7 +258,11 @@ QLabel#finalFramePreview {
 }
 QLabel#copyTitle { color: #bdbdbd; font-size: 20px; font-weight: 700; }
 QLabel#copyCount { min-width: 68px; color: #ffffff; font-size: 36px; font-weight: 800; }
-QLabel#deliveryStatus { min-height: 30px; color: #d8d8d8; font-size: 17px; }
+  QLabel#deliveryStatus { min-height: 30px; color: #d8d8d8; font-size: 17px; }
+  QFrame#resultQrPanel { background: #292929; border: 1px solid #3c3c3c; border-radius: 12px; }
+  QLabel#qrTitle { color: #f2f2f2; font-size: 18px; font-weight: 700; }
+  QLabel#qrImage { background: #ffffff; border: 6px solid #ffffff; border-radius: 6px; }
+  QLabel#qrGuide { color: #bdbdbd; font-size: 14px; }
 QLabel#contactTitle { font-size: 28px; font-weight: 800; }
 QLineEdit#contactInput {
     min-height: 58px;

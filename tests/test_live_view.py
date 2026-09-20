@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from camera.mock_controller import MockCameraController
@@ -271,3 +273,58 @@ def test_preview_mirror_only_changes_display_not_jpeg(tmp_path: Path) -> None:
         assert (left.blue() > left.red()) is mirror
         assert (right.red() > right.blue()) is mirror
         assert original.read_bytes() == jpeg
+
+
+@pytest.mark.parametrize(
+    ("slot_size", "expected_size", "expected_aspect"),
+    [
+        ((520, 720), (455, 630), (13, 18)),
+        ((500, 350), (910, 637), (10, 7)),
+    ],
+)
+def test_live_view_center_crop_preserves_layout_aspect_and_mirror(
+    slot_size: tuple[int, int],
+    expected_size: tuple[int, int],
+    expected_aspect: tuple[int, int],
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    source = QImage(960, 640, QImage.Format.Format_RGB32)
+    source.fill(QColor("green"))
+    painter = QPainter(source)
+    painter.fillRect(0, 0, 240, 640, QColor("red"))
+    painter.fillRect(720, 0, 240, 640, QColor("blue"))
+    painter.end()
+    encoded = QByteArray()
+    buffer = QBuffer(encoded)
+    assert buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert source.save(buffer, "JPEG", 100)
+    buffer.close()
+    jpeg = bytes(encoded)
+
+    preview = AspectRatioPreview(live_view_mirror=False)
+    preview.resize(700, 500)
+    preview.set_crop_aspect(*slot_size)
+    preview.set_live_view_frame(jpeg)
+    app.processEvents()
+    cropped = preview._live_pixmap
+    assert cropped is not None
+    assert (cropped.width(), cropped.height()) == expected_size
+    assert cropped.width() * expected_aspect[1] == cropped.height() * expected_aspect[0]
+    assert abs(preview.preview.width() / preview.preview.height() -
+               expected_aspect[0] / expected_aspect[1]) < 0.01
+    if slot_size == (520, 720):
+        assert cropped.toImage().pixelColor(2, 100).green() > 100
+        assert cropped.toImage().pixelColor(cropped.width() - 3, 100).green() > 100
+    else:
+        assert cropped.toImage().pixelColor(2, 100).red() > 200
+        assert cropped.toImage().pixelColor(cropped.width() - 3, 100).blue() > 200
+
+    preview.live_view_mirror = True
+    preview.set_live_view_frame(jpeg)
+    mirrored = preview._live_pixmap
+    assert mirrored is not None
+    assert mirrored.size() == cropped.size()
+    if slot_size == (500, 350):
+        assert mirrored.toImage().pixelColor(2, 100).blue() > 200
+        assert mirrored.toImage().pixelColor(mirrored.width() - 3, 100).red() > 200
+    assert bytes(encoded) == jpeg

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from math import gcd
+
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap, QTransform
 from PySide6.QtWidgets import (
@@ -13,7 +15,7 @@ from PySide6.QtWidgets import (
 
 
 class AspectRatioPreview(QWidget):
-    """Keeps a clean 3:2 area ready for the future EOS 80D live view."""
+    """Displays only a centered, optionally mirrored Live View crop."""
 
     def __init__(self, live_view_mirror: bool = True) -> None:
         super().__init__()
@@ -27,11 +29,35 @@ class AspectRatioPreview(QWidget):
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview_layout.addWidget(self.label)
         self._live_pixmap: QPixmap | None = None
+        self._crop_aspect: tuple[int, int] | None = None
+
+    def set_crop_aspect(self, width: int, height: int) -> None:
+        if width <= 0 or height <= 0:
+            raise ValueError("Live View crop 비율은 양수여야 합니다.")
+        divisor = gcd(width, height)
+        self._crop_aspect = (width // divisor, height // divisor)
+        self._update_preview_geometry()
+        self.updateGeometry()
 
     def set_live_view_frame(self, jpeg: bytes) -> None:
         pixmap = QPixmap()
         if not pixmap.loadFromData(jpeg, "JPEG"):
             return
+        if self._crop_aspect is not None:
+            aspect_width, aspect_height = self._crop_aspect
+            factor = min(
+                pixmap.width() // aspect_width,
+                pixmap.height() // aspect_height,
+            )
+            if factor:
+                crop_width = aspect_width * factor
+                crop_height = aspect_height * factor
+                pixmap = pixmap.copy(
+                    (pixmap.width() - crop_width) // 2,
+                    (pixmap.height() - crop_height) // 2,
+                    crop_width,
+                    crop_height,
+                )
         if self.live_view_mirror:
             pixmap = pixmap.transformed(
                 QTransform().scale(-1, 1),
@@ -57,11 +83,16 @@ class AspectRatioPreview(QWidget):
         return QSize(900, 600)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
+        self._update_preview_geometry()
+        super().resizeEvent(event)
+
+    def _update_preview_geometry(self) -> None:
+        aspect_width, aspect_height = self._crop_aspect or (3, 2)
         width = self.width()
-        height = int(width * 2 / 3)
+        height = int(width * aspect_height / aspect_width)
         if height > self.height():
             height = self.height()
-            width = int(height * 3 / 2)
+            width = int(height * aspect_width / aspect_height)
         self.preview.setGeometry(
             (self.width() - width) // 2,
             (self.height() - height) // 2,
@@ -69,7 +100,6 @@ class AspectRatioPreview(QWidget):
             height,
         )
         self._render_frame()
-        super().resizeEvent(event)
 
 
 class ShootingPage(QWidget):
