@@ -20,10 +20,18 @@ from PySide6.QtWidgets import (
 
 class FramePreviewLabel(QLabel):
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(500, 750)
+        return QSize(420, 630)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(280, 420)
+        return QSize(240, 360)
+
+
+class FrameCardScrollArea(QScrollArea):
+    resized = Signal()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.resized.emit()
 
 
 class FrameDesignCard(QFrame):
@@ -98,9 +106,11 @@ class FrameDesignPage(QWidget):
         self.selected_frame_id = ""
         self.cards: dict[str, FrameDesignCard] = {}
         self._preview_cache: dict[str, QPixmap] = {}
+        self._large_preview_cache: dict[str, QPixmap] = {}
+        self._column_count = 0
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(64, 30, 64, 38)
+        layout.setContentsMargins(48, 30, 48, 38)
         layout.setSpacing(20)
         title = QLabel("프레임 디자인을 선택해 주세요")
         title.setObjectName("title")
@@ -109,8 +119,8 @@ class FrameDesignPage(QWidget):
         self.large_preview = FramePreviewLabel("프레임 미리보기")
         self.large_preview.setObjectName("frameLargePreview")
         self.large_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.large_preview.setMinimumSize(280, 420)
-        self.large_preview.setMaximumSize(500, 750)
+        self.large_preview.setMinimumSize(240, 360)
+        self.large_preview.setMaximumSize(420, 630)
         self.large_preview.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -119,6 +129,12 @@ class FrameDesignPage(QWidget):
         preview_column.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview_column.addStretch(1)
         preview_column.addWidget(self.large_preview, 0, Qt.AlignmentFlag.AlignCenter)
+        self.cut_guide_label = QLabel("가운데를 잘라 사용해 주세요.")
+        self.cut_guide_label.setObjectName("cutGuide")
+        self.cut_guide_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cut_guide_label.hide()
+        preview_column.setSpacing(12)
+        preview_column.addWidget(self.cut_guide_label)
         preview_column.addStretch(1)
 
         self.card_host = QWidget()
@@ -127,7 +143,7 @@ class FrameDesignPage(QWidget):
         self.card_layout.setHorizontalSpacing(12)
         self.card_layout.setVerticalSpacing(12)
         self.card_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        self.card_scroll = QScrollArea()
+        self.card_scroll = FrameCardScrollArea()
         self.card_scroll.setObjectName("frameCardScroll")
         self.card_scroll.setWidgetResizable(True)
         self.card_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -138,6 +154,7 @@ class FrameDesignPage(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
         self.card_scroll.setWidget(self.card_host)
+        self.card_scroll.resized.connect(self._reflow_cards)
         QScroller.grabGesture(
             self.card_scroll.viewport(),
             QScroller.ScrollerGestureType.LeftMouseButtonGesture,
@@ -154,8 +171,8 @@ class FrameDesignPage(QWidget):
 
         action_panel = QFrame()
         action_panel.setObjectName("stepActionPanel")
-        action_panel.setMinimumWidth(360)
-        action_panel.setMaximumWidth(620)
+        action_panel.setMinimumWidth(500)
+        action_panel.setMaximumWidth(1160)
         action_panel.setMinimumHeight(620)
         action_panel.setMaximumHeight(810)
         action_panel.setSizePolicy(
@@ -168,9 +185,9 @@ class FrameDesignPage(QWidget):
         action_layout.addLayout(buttons)
 
         body = QHBoxLayout()
-        body.setSpacing(46)
-        body.addLayout(preview_column, 6)
-        body.addWidget(action_panel, 4, Qt.AlignmentFlag.AlignVCenter)
+        body.setSpacing(30)
+        body.addLayout(preview_column, 35)
+        body.addWidget(action_panel, 65, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(title)
         layout.addLayout(body, 1)
 
@@ -180,16 +197,21 @@ class FrameDesignPage(QWidget):
         frames: list[dict[str, Any]],
         previews: dict[str, QPixmap],
         default_frame_id: str,
+        large_previews: dict[str, QPixmap] | None = None,
+        layout_id: str = "",
     ) -> None:
         while self.card_layout.count():
             item = self.card_layout.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
         self.cards = {}
+        self._column_count = 0
         self.selected_frame_id = ""
         self.capture_button.setEnabled(False)
         self._preview_cache = dict(previews)
-        for index, frame in enumerate(frames):
+        self._large_preview_cache = dict(large_previews or previews)
+        self.cut_guide_label.setVisible(layout_id == "vertical_strip")
+        for frame in frames:
             frame_id = str(frame["id"])
             card = FrameDesignCard(
                 frame_id,
@@ -197,8 +219,8 @@ class FrameDesignPage(QWidget):
                 previews.get(frame_id, QPixmap()),
             )
             card.clicked.connect(self.select_frame)
-            self.card_layout.addWidget(card, index // 3, index % 3)
             self.cards[frame_id] = card
+        self._reflow_cards()
         self.select_frame(default_frame_id)
 
     def reset(self) -> None:
@@ -207,7 +229,10 @@ class FrameDesignPage(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self.cards = {}
+        self._column_count = 0
         self._preview_cache = {}
+        self._large_preview_cache = {}
+        self.cut_guide_label.hide()
         self.selected_frame_id = ""
         self.large_preview.clear()
         self.capture_button.setEnabled(False)
@@ -225,8 +250,31 @@ class FrameDesignPage(QWidget):
         super().resizeEvent(event)
         self._refresh_large_preview()
 
+    def _reflow_cards(self) -> None:
+        if not self.cards:
+            return
+        card = next(iter(self.cards.values()))
+        spacing = self.card_layout.horizontalSpacing()
+        available_width = max(0, self.card_scroll.viewport().width() - 24)
+        columns = max(
+            1,
+            min(
+                len(self.cards),
+                (available_width + spacing) // (card.width() + spacing),
+            ),
+        )
+        if columns == self._column_count:
+            return
+        while self.card_layout.count():
+            self.card_layout.takeAt(0)
+        for index, current_card in enumerate(self.cards.values()):
+            self.card_layout.addWidget(current_card, index // columns, index % columns)
+        self._column_count = columns
+        self.card_layout.invalidate()
+        self.card_host.adjustSize()
+
     def _refresh_large_preview(self) -> None:
-        preview = self._preview_cache.get(self.selected_frame_id, QPixmap())
+        preview = self._large_preview_cache.get(self.selected_frame_id, QPixmap())
         if preview.isNull():
             self.large_preview.setPixmap(QPixmap())
             self.large_preview.setText("미리보기를 표시할 수 없습니다")

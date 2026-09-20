@@ -39,7 +39,7 @@ class FramePreviewWorker(QObject):
                     self._source_paths,
                     self._layout_id,
                     frame_id,
-                    (300, 450),
+                    self._composer.canvas_size,
                 )
                 try:
                     data = BytesIO()

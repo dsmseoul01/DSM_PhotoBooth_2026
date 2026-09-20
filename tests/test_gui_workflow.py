@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
@@ -16,6 +17,7 @@ from PySide6.QtGui import QColor, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
+    QFrame,
     QInputDialog,
     QLabel,
     QMessageBox,
@@ -33,6 +35,7 @@ from ui.main_window import MainWindow  # noqa: E402
 from ui.frame_design_page import FrameDesignPage  # noqa: E402
 from ui.photo_selection_page import PhotoSelectionPage  # noqa: E402
 from ui.result_page import ResultPage  # noqa: E402
+from ui.styles import APP_STYLE  # noqa: E402
 from ui.shooting_page import ShootingPage  # noqa: E402
 from ui.waiting_page import WaitingPage  # noqa: E402
 
@@ -325,6 +328,40 @@ def test_result_page_preview_keeps_aspect_ratio_and_layout_guide(
     page.close()
 
 
+def test_result_qr_keeps_print_controls_clear_of_bottom_buttons() -> None:
+    app = QApplication.instance() or QApplication([])
+    old_style = app.styleSheet()
+    app.setStyleSheet(APP_STYLE)
+    page = ResultPage()
+    qr = BytesIO()
+    Image.new("RGB", (180, 180), "white").save(qr, "PNG")
+    try:
+        page.resize(1920, 1080)
+        page.show()
+        page.set_qr_ready(qr.getvalue())
+        page.request_qr()
+        app.processEvents()
+        qr_guide = page.findChild(QLabel, "qrGuide")
+        assert qr_guide is not None
+        assert qr_guide.text() == "사진은 24시간 동안 다운로드할 수 있습니다."
+        assert qr_guide.mapTo(page.qr_panel, qr_guide.rect().topLeft()).y() > (
+            page.qr_image.mapTo(page.qr_panel, page.qr_image.rect().bottomLeft()).y()
+        )
+        print_panel = page.findChild(QFrame, "resultPrintPanel")
+        action_panel = page.findChild(QFrame, "resultActionPanel")
+        assert print_panel is not None and action_panel is not None
+        print_bottom = print_panel.mapTo(
+            action_panel, print_panel.rect().bottomLeft()
+        ).y()
+        buttons_top = page.retake_button.mapTo(
+            action_panel, page.retake_button.rect().topLeft()
+        ).y()
+        assert buttons_top - print_bottom >= 16
+    finally:
+        page.close()
+        app.setStyleSheet(old_style)
+
+
 def test_photo_cards_keep_geometry_and_show_order_badges(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     paths: list[Path] = []
@@ -362,12 +399,41 @@ def test_photo_cards_keep_geometry_and_show_order_badges(tmp_path: Path) -> None
     page.close()
 
 
+@pytest.mark.parametrize("photo_count, expected_columns", [(4, 2), (6, 3), (8, 4)])
+def test_photo_cards_fit_without_scrolling_at_kiosk_size(
+    tmp_path: Path, photo_count: int, expected_columns: int
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    old_style = app.styleSheet()
+    app.setStyleSheet(APP_STYLE)
+    paths = []
+    for index in range(photo_count):
+        path = tmp_path / f"photo_{index}.jpg"
+        Image.new("RGB", (900, 600), (50 * index, 80, 120)).save(path)
+        paths.append(path)
+    page = PhotoSelectionPage()
+    try:
+        page.resize(1920, 1080)
+        page.set_photos(paths)
+        page.show()
+        app.processEvents()
+        assert page.grid_scroll.verticalScrollBar().maximum() == 0
+        assert page._column_count == expected_columns
+        assert page.cards[0].y() == page.cards[1].y()
+        assert page.cards[expected_columns].y() > page.cards[0].y()
+        assert page.cards[0].height() > 210
+        assert page.cards[-1].geometry().bottom() < page.grid_host.height()
+    finally:
+        page.close()
+        app.setStyleSheet(old_style)
+
+
 def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> None:
     app = QApplication.instance() or QApplication([])
     page = FrameDesignPage()
     frames = [
         {"id": f"frame_{index}", "display_name": f"프레임 {index}"}
-        for index in range(6)
+        for index in range(11)
     ]
     previews: dict[str, QPixmap] = {}
     for index, frame in enumerate(frames):
@@ -380,8 +446,10 @@ def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> Non
     page.show()
     app.processEvents()
 
-    assert len(page.cards) == 6
+    assert len(page.cards) == 11
     assert all(card.width() == 150 for card in page.cards.values())
+    assert page._column_count >= 4
+    assert page.card_scroll.verticalScrollBar().maximum() == 0
     assert page._preview_cache == previews
     assert page.selected_frame_id == "frame_0"
     assert not page.large_preview.pixmap().isNull()
@@ -393,7 +461,81 @@ def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> Non
     assert page.cards["frame_0"].property("cardSelected") is False
     assert page.large_preview.pixmap().toImage().pixelColor(100, 100) == QColor("#0000ff")
     assert page._preview_cache == previews
+    wide_columns = page._column_count
+    page.resize(1100, 800)
+    app.processEvents()
+    assert 1 < page._column_count < wide_columns
+    assert page.selected_frame_id == "frame_5"
+    assert page.cards["frame_5"].property("cardSelected") is True
+    assert page.card_scroll.verticalScrollBar().maximum() > 0, (
+        page._column_count,
+        page.card_host.size(),
+        page.card_host.sizeHint(),
+        page.card_scroll.viewport().size(),
+        page.card_layout.rowCount(),
+    )
     page.close()
+
+
+def test_frame_design_large_preview_uses_separate_high_quality_cache() -> None:
+    app = QApplication.instance() or QApplication([])
+    page = FrameDesignPage()
+    thumbnail = QPixmap(300, 450)
+    thumbnail.fill(QColor("#ff0000"))
+    large = QPixmap(420, 630)
+    large.fill(QColor("#0000ff"))
+    page.set_frames(
+        "2×2", [{"id": "one", "display_name": "하나"}],
+        {"one": thumbnail}, "one", {"one": large}, "grid_2x2",
+    )
+    page.resize(1920, 1080)
+    page.show()
+    app.processEvents()
+    assert page.cards["one"].source_preview.size() == QSize(300, 450)
+    assert page.large_preview.pixmap().toImage().pixelColor(100, 100) == QColor("#0000ff")
+    page.close()
+
+
+def test_cut_guide_appears_only_for_vertical_strip_on_all_three_pages() -> None:
+    app = QApplication.instance() or QApplication([])
+    photo_page = PhotoSelectionPage()
+    frame_page = FrameDesignPage()
+    result_page = ResultPage()
+    thumbnail = QPixmap(300, 450)
+    thumbnail.fill(QColor("white"))
+    slots = [[50, 60, 500, 350]] * 4
+    offsets = [[0, 0], [600, 0]]
+    photo_page.set_preview_layout(slots, offsets, (1200, 1800), "vertical_strip")
+    frame_page.set_frames(
+        "세로 4컷", [{"id": "one", "display_name": "하나"}],
+        {"one": thumbnail}, "one", layout_id="vertical_strip",
+    )
+    for page in (photo_page, frame_page, result_page):
+        page.resize(1920, 1080)
+        page.show()
+    result_page.cut_guide_label.show()
+    app.processEvents()
+    assert all(
+        not page.cut_guide_label.isHidden()
+        for page in (photo_page, frame_page, result_page)
+    )
+    guide_y = [
+        page.cut_guide_label.mapTo(page, QPoint(0, 0)).y()
+        for page in (photo_page, frame_page, result_page)
+    ]
+    assert max(guide_y) - min(guide_y) <= 2
+    photo_page.set_preview_layout(slots, [[0, 0]], (1200, 1800), "grid_2x2")
+    frame_page.set_frames(
+        "2×2", [{"id": "one", "display_name": "하나"}],
+        {"one": thumbnail}, "one", layout_id="grid_2x2",
+    )
+    result_page.cut_guide_label.hide()
+    assert all(
+        page.cut_guide_label.isHidden()
+        for page in (photo_page, frame_page, result_page)
+    )
+    for page in (photo_page, frame_page, result_page):
+        page.close()
 
 
 def test_three_step_previews_share_the_same_large_preview_position() -> None:
@@ -416,6 +558,14 @@ def test_three_step_previews_share_the_same_large_preview_position() -> None:
     assert max(x for x, _, _ in rects) - min(x for x, _, _ in rects) <= 2
     assert max(width for _, width, _ in rects) - min(width for _, width, _ in rects) <= 2
     assert max(height for _, _, height in rects) - min(height for _, _, height in rects) <= 2
+    assert all(x < 250 and width <= 420 and height <= 630 for x, width, height in rects)
+    panels = [
+        pages[0].findChild(QFrame, "stepActionPanel"),
+        pages[1].findChild(QFrame, "stepActionPanel"),
+        pages[2].findChild(QFrame, "resultActionPanel"),
+    ]
+    assert all(panel is not None for panel in panels)
+    assert all(0.60 <= panel.width() / (1920 - 96 - 30) <= 0.66 for panel in panels)
     for page in pages:
         page.close()
 
@@ -427,17 +577,17 @@ def test_photo_selection_uses_first_valid_frame_for_preview(
     window = MainWindow(fast_config(tmp_path))
     window._selected_layout_id = "grid_2x2"
     expected_id = str(window.config.frames_for("grid_2x2")[0]["id"])
-    calls: list[tuple[str, str]] = []
+    calls: list[tuple[str, str, tuple[int, int]]] = []
     original_render_preview = window._composer.render_preview
 
-    def record_preview(paths, layout_id, frame_id):
-        calls.append((layout_id, frame_id))
-        return original_render_preview(paths, layout_id, frame_id)
+    def record_preview(paths, layout_id, frame_id, preview_size):
+        calls.append((layout_id, frame_id, preview_size))
+        return original_render_preview(paths, layout_id, frame_id, preview_size)
 
     monkeypatch.setattr(window._composer, "render_preview", record_preview)
     window._update_selection_preview([])
     app.processEvents()
-    assert calls == [("grid_2x2", expected_id)]
+    assert calls == [("grid_2x2", expected_id, (1200, 1800))]
     assert not window.photo_selection_page._preview_pixmap.isNull()
     close_test_window(window)
 

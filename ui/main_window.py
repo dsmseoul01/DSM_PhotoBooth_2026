@@ -752,6 +752,7 @@ class MainWindow(QMainWindow):
                 list(layout.get("photo_slots", [])),
                 list(layout.get("copy_offsets", [[0, 0]])),
                 (self.config.output_width, self.config.output_height),
+                self._selected_layout_id,
             )
             self.photo_selection_page.set_photos(
                 self._pending_selection_paths, self.config.photo_count
@@ -773,6 +774,7 @@ class MainWindow(QMainWindow):
                 [Path(path) for path in selected_paths],
                 self._selected_layout_id,
                 str(frames[0]["id"]),
+                (self.config.output_width, self.config.output_height),
             )
             try:
                 data = BytesIO()
@@ -844,10 +846,20 @@ class MainWindow(QMainWindow):
             self.photo_selection_page.set_busy(False)
             return
         pixmaps: dict[str, QPixmap] = {}
+        large_pixmaps: dict[str, QPixmap] = {}
         for frame_id, data in self._pending_frame_previews.items():
-            pixmap = QPixmap()
-            pixmap.loadFromData(data, "PNG")
-            pixmaps[frame_id] = pixmap
+            full_preview = QPixmap()
+            full_preview.loadFromData(data, "PNG")
+            pixmaps[frame_id] = full_preview.scaled(
+                300, 450,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            large_pixmaps[frame_id] = full_preview.scaled(
+                420, 630,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
         frames = self.config.frames_for(self._selected_layout_id)
         self.frame_design_page.set_frames(
             str(
@@ -858,6 +870,8 @@ class MainWindow(QMainWindow):
             frames,
             pixmaps,
             str(frames[0]["id"]),
+            large_pixmaps,
+            self._selected_layout_id,
         )
         self._pending_frame_previews = {}
         self._pending_frame_preview_error = ""

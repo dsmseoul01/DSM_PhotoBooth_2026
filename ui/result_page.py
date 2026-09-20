@@ -19,10 +19,10 @@ class ResultPreviewLabel(QLabel):
     """Keeps a portrait print-sized visual weight without stretching its image."""
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(500, 750)
+        return QSize(420, 630)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(280, 420)
+        return QSize(240, 360)
 
 
 class ResultPage(QWidget):
@@ -42,7 +42,7 @@ class ResultPage(QWidget):
         self.total_printed_copies = 0
         self._actions_enabled = True
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(64, 30, 64, 38)
+        layout.setContentsMargins(48, 30, 48, 38)
         layout.setSpacing(20)
 
         title = QLabel("사진 완성!")
@@ -51,8 +51,8 @@ class ResultPage(QWidget):
         self.preview = ResultPreviewLabel("결과 이미지")
         self.preview.setObjectName("resultPreview")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(280, 420)
-        self.preview.setMaximumSize(500, 750)
+        self.preview.setMinimumSize(240, 360)
+        self.preview.setMaximumSize(420, 630)
         self.preview.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -94,12 +94,13 @@ class ResultPage(QWidget):
         self.qr_image.setObjectName("qrImage")
         self.qr_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.qr_image.setFixedSize(180, 180)
-        qr_guide = QLabel("휴대폰 카메라로 QR을 스캔해 사진을 저장하세요.\n사진 링크는 24시간 동안 사용할 수 있습니다.")
+        qr_guide = QLabel("사진은 24시간 동안 다운로드할 수 있습니다.")
         qr_guide.setObjectName("qrGuide")
         qr_guide.setAlignment(Qt.AlignmentFlag.AlignCenter)
         qr_guide.setWordWrap(True)
         qr_layout.addWidget(qr_title)
         qr_layout.addWidget(self.qr_image, 0, Qt.AlignmentFlag.AlignCenter)
+        qr_layout.addSpacing(8)
         qr_layout.addWidget(qr_guide)
         self.qr_panel.hide()
 
@@ -152,8 +153,8 @@ class ResultPage(QWidget):
 
         action_panel = QFrame()
         action_panel.setObjectName("resultActionPanel")
-        action_panel.setMinimumWidth(360)
-        action_panel.setMaximumWidth(620)
+        action_panel.setMinimumWidth(500)
+        action_panel.setMaximumWidth(1160)
         action_panel.setMinimumHeight(620)
         action_panel.setMaximumHeight(810)
         action_panel.setSizePolicy(
@@ -169,13 +170,14 @@ class ResultPage(QWidget):
         action_layout.addWidget(self.qr_panel)
         action_layout.addSpacing(48)
         action_layout.addWidget(print_panel)
+        action_layout.addSpacing(20)
         action_layout.addStretch(1)
         action_layout.addLayout(buttons)
 
         body = QHBoxLayout()
-        body.setSpacing(46)
-        body.addLayout(preview_column, 6)
-        body.addWidget(action_panel, 4, Qt.AlignmentFlag.AlignVCenter)
+        body.setSpacing(30)
+        body.addLayout(preview_column, 35)
+        body.addWidget(action_panel, 65, Qt.AlignmentFlag.AlignVCenter)
 
         layout.addWidget(title)
         layout.addLayout(body, 1)
