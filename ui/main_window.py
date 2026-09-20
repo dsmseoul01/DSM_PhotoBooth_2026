@@ -179,6 +179,9 @@ class MainWindow(QMainWindow):
         self.frame_design_page.capture_requested.connect(
             self.start_final_composition
         )
+        self.frame_design_page.large_preview_requested.connect(
+            self._update_filtered_frame_preview
+        )
         self.shooting_page.home_requested.connect(self._request_capture_home)
         self.shooting_page.retry_requested.connect(self._retry_capture)
         self.photo_selection_page.selection_confirmed.connect(
@@ -877,6 +880,41 @@ class MainWindow(QMainWindow):
         self._pending_frame_preview_error = ""
         self._show_user_page(self.frame_design_page)
 
+    @Slot(str, str)
+    def _update_filtered_frame_preview(self, frame_id: str, filter_id: str) -> None:
+        """Refresh only the selected large preview; frame thumbnails stay unfiltered."""
+        if not self._selected_photo_paths:
+            return
+        try:
+            preview = self._composer.render_preview(
+                self._selected_photo_paths,
+                self._selected_layout_id,
+                frame_id,
+                (self.config.output_width, self.config.output_height),
+                filter_id,
+            )
+            try:
+                data = BytesIO()
+                preview.save(data, format="PNG")
+                full_preview = QPixmap()
+                full_preview.loadFromData(data.getvalue(), "PNG")
+                self.frame_design_page.set_filtered_large_preview(
+                    frame_id,
+                    filter_id,
+                    full_preview.scaled(
+                        420,
+                        630,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    ),
+                )
+            finally:
+                preview.close()
+        except Exception:
+            self._logger.exception(
+                "필터 미리보기 생성 실패: frame=%s, filter=%s", frame_id, filter_id
+            )
+
     @Slot(str)
     def start_final_composition(self, frame_id: str) -> None:
         if self._is_busy() or self._current_session is None:
@@ -900,6 +938,7 @@ class MainWindow(QMainWindow):
             self._current_session.result_path,
             self._selected_layout_id,
             frame_id,
+            self.frame_design_page.selected_filter_id,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)

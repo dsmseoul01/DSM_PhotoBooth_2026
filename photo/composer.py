@@ -7,6 +7,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from photo.crop import fit_photo_to_slot
+from photo.filters import FILTER_NORMAL, apply_photo_filter, validate_filter_id
 
 
 class CompositionError(RuntimeError):
@@ -45,6 +46,7 @@ class PhotoComposer:
         output_path: Path,
         layout_id: str | None = None,
         frame_id: str | None = None,
+        filter_id: str = FILTER_NORMAL,
     ) -> Path:
         selected_layout_id, _ = self._layout(layout_id)
         canvas = self.render_image(
@@ -52,6 +54,7 @@ class PhotoComposer:
             selected_layout_id,
             frame_id,
             allow_partial=False,
+            filter_id=filter_id,
         )
         try:
             output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +92,7 @@ class PhotoComposer:
         layout_id: str,
         frame_id: str,
         preview_size: tuple[int, int] = (360, 540),
+        filter_id: str = FILTER_NORMAL,
     ) -> Image.Image:
         """Returns a preview rendered by the same path as the final JPEG."""
         return self.render_image(
@@ -97,6 +101,7 @@ class PhotoComposer:
             frame_id,
             allow_partial=True,
             target_size=preview_size,
+            filter_id=filter_id,
         )
 
     def render_neutral_preview(
@@ -124,6 +129,7 @@ class PhotoComposer:
         allow_partial: bool,
         target_size: tuple[int, int] | None = None,
         apply_decorative_frame: bool = True,
+        filter_id: str = FILTER_NORMAL,
     ) -> Image.Image:
         _, layout = self._layout(layout_id)
         slots = self._slots(layout)
@@ -135,6 +141,7 @@ class PhotoComposer:
             )
 
         render_size = target_size or self.canvas_size
+        filter_id = validate_filter_id(filter_id)
         if render_size[0] < 1 or render_size[1] < 1:
             raise CompositionError("미리보기 크기가 올바르지 않습니다.")
         background = "#3f3f3f" if allow_partial else layout.get(
@@ -164,6 +171,10 @@ class PhotoComposer:
                         prepared_sources[index], (target_width, target_height),
                         mirror=self.mirror_photos,
                     ).convert("RGBA")
+                    filtered = apply_photo_filter(fitted, filter_id)
+                    if filtered is not fitted:
+                        fitted.close()
+                        fitted = filtered
                     canvas.alpha_composite(
                         fitted,
                         (

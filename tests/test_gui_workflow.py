@@ -496,6 +496,31 @@ def test_frame_design_large_preview_uses_separate_high_quality_cache() -> None:
     page.close()
 
 
+def test_frame_design_filter_controls_request_only_filtered_large_preview() -> None:
+    app = QApplication.instance() or QApplication([])
+    page = FrameDesignPage()
+    preview = QPixmap(300, 450)
+    preview.fill(QColor("#336699"))
+    requested: list[tuple[str, str]] = []
+    page.large_preview_requested.connect(
+        lambda frame_id, filter_id: requested.append((frame_id, filter_id))
+    )
+    page.set_frames(
+        "2×2", [{"id": "one", "display_name": "하나"}],
+        {"one": preview}, "one", layout_id="grid_2x2",
+    )
+    page.show()
+    app.processEvents()
+    assert page.selected_filter_id == "normal"
+    assert all(button.isVisible() for button in page.filter_buttons.values())
+    page.select_filter("bright")
+    assert page.selected_filter_id == "bright"
+    assert requested == [("one", "bright")]
+    assert page.filter_buttons["bright"].property("filterSelected") is True
+    assert page.filter_buttons["normal"].property("filterSelected") is False
+    page.close()
+
+
 def test_cut_guide_appears_only_for_vertical_strip_on_all_three_pages() -> None:
     app = QApplication.instance() or QApplication([])
     photo_page = PhotoSelectionPage()

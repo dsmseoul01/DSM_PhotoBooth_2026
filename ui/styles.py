@@ -282,6 +282,23 @@ QLabel#frameLargePreview {
     border-radius: 14px;
     color: #858585;
 }
+QLabel#filterLabel { color: #bdbdbd; font-size: 17px; font-weight: 700; }
+QPushButton#filterButton {
+    min-width: 90px;
+    min-height: 46px;
+    padding: 4px 14px;
+    border: 1px solid #484848;
+    border-radius: 12px;
+    background: #292929;
+    color: #d5d5d5;
+    font-size: 17px;
+    font-weight: 700;
+}
+QPushButton#filterButton[filterSelected="true"] {
+    background: #f4f4f4;
+    border-color: #f4f4f4;
+    color: #090909;
+}
 QLabel#copyTitle { color: #bdbdbd; font-size: 20px; font-weight: 700; }
 QLabel#copyCount { min-width: 68px; color: #ffffff; font-size: 36px; font-weight: 800; }
   QLabel#deliveryStatus { min-height: 30px; color: #d8d8d8; font-size: 17px; }

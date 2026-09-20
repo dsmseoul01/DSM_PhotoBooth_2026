@@ -100,13 +100,15 @@ class FrameDesignCard(QFrame):
 class FrameDesignPage(QWidget):
     back_requested = Signal()
     capture_requested = Signal(str)
+    large_preview_requested = Signal(str, str)
 
     def __init__(self) -> None:
         super().__init__()
         self.selected_frame_id = ""
+        self.selected_filter_id = "normal"
         self.cards: dict[str, FrameDesignCard] = {}
         self._preview_cache: dict[str, QPixmap] = {}
-        self._large_preview_cache: dict[str, QPixmap] = {}
+        self._large_preview_cache: dict[str | tuple[str, str], QPixmap] = {}
         self._column_count = 0
 
         layout = QVBoxLayout(self)
@@ -169,6 +171,26 @@ class FrameDesignPage(QWidget):
         buttons.addWidget(back_button, 1)
         buttons.addWidget(self.capture_button, 2)
 
+        filter_layout = QHBoxLayout()
+        filter_layout.setSpacing(10)
+        filter_label = QLabel("사진 필터")
+        filter_label.setObjectName("filterLabel")
+        filter_layout.addWidget(filter_label)
+        self.filter_buttons: dict[str, QPushButton] = {}
+        for filter_id, label in (
+            ("normal", "기본"),
+            ("bright", "화사하게"),
+            ("grayscale", "흑백"),
+        ):
+            button = QPushButton(label)
+            button.setObjectName("filterButton")
+            button.clicked.connect(
+                lambda _checked=False, selected=filter_id: self.select_filter(selected)
+            )
+            self.filter_buttons[filter_id] = button
+            filter_layout.addWidget(button)
+        filter_layout.addStretch(1)
+
         action_panel = QFrame()
         action_panel.setObjectName("stepActionPanel")
         action_panel.setMinimumWidth(500)
@@ -182,7 +204,9 @@ class FrameDesignPage(QWidget):
         action_layout.setContentsMargins(30, 28, 30, 28)
         action_layout.setSpacing(18)
         action_layout.addWidget(self.card_scroll, 1)
+        action_layout.addLayout(filter_layout)
         action_layout.addLayout(buttons)
+        self._refresh_filter_buttons()
 
         body = QHBoxLayout()
         body.setSpacing(30)
@@ -207,6 +231,8 @@ class FrameDesignPage(QWidget):
         self.cards = {}
         self._column_count = 0
         self.selected_frame_id = ""
+        self.selected_filter_id = "normal"
+        self._refresh_filter_buttons()
         self.capture_button.setEnabled(False)
         self._preview_cache = dict(previews)
         self._large_preview_cache = dict(large_previews or previews)
@@ -234,6 +260,8 @@ class FrameDesignPage(QWidget):
         self._large_preview_cache = {}
         self.cut_guide_label.hide()
         self.selected_frame_id = ""
+        self.selected_filter_id = "normal"
+        self._refresh_filter_buttons()
         self.large_preview.clear()
         self.capture_button.setEnabled(False)
 
@@ -245,6 +273,27 @@ class FrameDesignPage(QWidget):
             card.set_selected(card_id == frame_id)
         self._refresh_large_preview()
         self.capture_button.setEnabled(True)
+        self._request_large_preview()
+
+    def select_filter(self, filter_id: str) -> None:
+        if filter_id not in self.filter_buttons:
+            return
+        self.selected_filter_id = filter_id
+        self._refresh_filter_buttons()
+        self._refresh_large_preview()
+        self._request_large_preview()
+
+    def set_filtered_large_preview(
+        self, frame_id: str, filter_id: str, preview: QPixmap
+    ) -> None:
+        if preview.isNull():
+            return
+        self._large_preview_cache[(frame_id, filter_id)] = preview
+        if (
+            frame_id == self.selected_frame_id
+            and filter_id == self.selected_filter_id
+        ):
+            self._refresh_large_preview()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -274,7 +323,10 @@ class FrameDesignPage(QWidget):
         self.card_host.adjustSize()
 
     def _refresh_large_preview(self) -> None:
-        preview = self._large_preview_cache.get(self.selected_frame_id, QPixmap())
+        preview = self._large_preview_cache.get(
+            (self.selected_frame_id, self.selected_filter_id),
+            self._large_preview_cache.get(self.selected_frame_id, QPixmap()),
+        )
         if preview.isNull():
             self.large_preview.setPixmap(QPixmap())
             self.large_preview.setText("미리보기를 표시할 수 없습니다")
@@ -291,3 +343,15 @@ class FrameDesignPage(QWidget):
     def _request_capture(self) -> None:
         if self.selected_frame_id:
             self.capture_requested.emit(self.selected_frame_id)
+
+    def _refresh_filter_buttons(self) -> None:
+        for filter_id, button in self.filter_buttons.items():
+            button.setProperty("filterSelected", filter_id == self.selected_filter_id)
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+    def _request_large_preview(self) -> None:
+        if self.selected_frame_id and self.selected_filter_id != "normal":
+            self.large_preview_requested.emit(
+                self.selected_frame_id, self.selected_filter_id
+            )

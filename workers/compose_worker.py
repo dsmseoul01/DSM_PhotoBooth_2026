@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal, Slot
 
 from photo.composer import PhotoComposer
+from photo.filters import FILTER_NORMAL
 
 
 class ComposeWorker(QObject):
@@ -20,6 +21,7 @@ class ComposeWorker(QObject):
         output_path: Path,
         layout_id: str,
         frame_id: str,
+        filter_id: str = FILTER_NORMAL,
     ) -> None:
         super().__init__()
         self.composer = composer
@@ -27,6 +29,7 @@ class ComposeWorker(QObject):
         self.output_path = output_path
         self.layout_id = layout_id
         self.frame_id = frame_id
+        self.filter_id = filter_id
         self._logger = logging.getLogger("dsm_photo_booth")
 
     @Slot()
@@ -37,6 +40,7 @@ class ComposeWorker(QObject):
                 self.output_path,
                 self.layout_id,
                 self.frame_id,
+                self.filter_id,
             )
             self.completed.emit(str(result))
         except Exception:
