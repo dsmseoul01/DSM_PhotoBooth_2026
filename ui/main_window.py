@@ -766,9 +766,13 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def _update_selection_preview(self, selected_paths: object) -> None:
         try:
-            preview = self._composer.render_neutral_preview(
+            frames = self.config.frames_for(self._selected_layout_id)
+            if not frames:
+                raise ValueError("선택할 프레임 디자인이 없습니다.")
+            preview = self._composer.render_preview(
                 [Path(path) for path in selected_paths],
                 self._selected_layout_id,
+                str(frames[0]["id"]),
             )
             try:
                 data = BytesIO()
@@ -853,7 +857,7 @@ class MainWindow(QMainWindow):
             ),
             frames,
             pixmaps,
-            self.config.default_frame_id_for(self._selected_layout_id),
+            str(frames[0]["id"]),
         )
         self._pending_frame_previews = {}
         self._pending_frame_preview_error = ""

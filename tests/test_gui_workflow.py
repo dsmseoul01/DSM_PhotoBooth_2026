@@ -91,7 +91,7 @@ def select_photos_and_finish(
     app: QApplication,
     window: MainWindow,
     order: tuple[int, int, int, int] = (0, 1, 2, 3),
-) -> None:
+) -> str:
     wait_until(app, lambda: window.stack.currentWidget() is window.photo_selection_page)
     page = window.photo_selection_page
     photo_texts = [label.text() for label in page.findChildren(QLabel)]
@@ -117,9 +117,11 @@ def select_photos_and_finish(
     )
     assert window._current_session is not None
     assert not window._current_session.result_path.exists()
-    window.frame_design_page.select_frame("retreat")
+    chosen_frame_id = str(window.config.frames_for(window._selected_layout_id)[-1]["id"])
+    window.frame_design_page.select_frame(chosen_frame_id)
     window.frame_design_page.capture_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
+    return chosen_frame_id
 
 
 @pytest.mark.parametrize("layout_id", ["grid_2x2", "vertical_strip"])
@@ -155,7 +157,7 @@ def test_full_gui_capture_and_mock_print_flow(
         (13, 18) if layout_id == "grid_2x2" else (10, 7)
     )
     assert window._camera.is_live_view_active()
-    select_photos_and_finish(app, window)
+    chosen_frame_id = select_photos_and_finish(app, window)
 
     results = list((tmp_path / "sessions").glob("*/result.jpg"))
     assert len(results) == 1
@@ -179,7 +181,7 @@ def test_full_gui_capture_and_mock_print_flow(
         == "가운데를 잘라 사용해 주세요."
     )
     assert layout_id == window._selected_layout_id
-    assert window._selected_frame_id == "retreat"
+    assert window._selected_frame_id == chosen_frame_id
 
     window.result_page.increase_copies()
     window.result_page.increase_copies()
@@ -358,7 +360,7 @@ def test_photo_cards_keep_geometry_and_show_order_badges(tmp_path: Path) -> None
     page.close()
 
 
-def test_frame_design_page_keeps_large_cards_for_more_than_four_frames() -> None:
+def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> None:
     app = QApplication.instance() or QApplication([])
     page = FrameDesignPage()
     frames = [
@@ -366,17 +368,76 @@ def test_frame_design_page_keeps_large_cards_for_more_than_four_frames() -> None
         for index in range(6)
     ]
     previews: dict[str, QPixmap] = {}
-    for frame in frames:
+    for index, frame in enumerate(frames):
         preview = QPixmap(300, 450)
-        preview.fill(QColor("#808080"))
+        preview.fill(QColor("#ff0000" if index == 0 else "#0000ff"))
         previews[str(frame["id"])] = preview
 
     page.set_frames("2×2 4컷", frames, previews, "frame_0")
+    page.resize(1920, 1080)
+    page.show()
     app.processEvents()
 
     assert len(page.cards) == 6
-    assert all(card.width() == 250 for card in page.cards.values())
-    assert page.card_host.minimumWidth() > 1200
+    assert all(card.width() == 150 for card in page.cards.values())
+    assert page._preview_cache == previews
+    assert page.selected_frame_id == "frame_0"
+    assert not page.large_preview.pixmap().isNull()
+    assert page.large_preview.pixmap().toImage().pixelColor(100, 100) == QColor("#ff0000")
+    QTest.mouseClick(page.cards["frame_5"], Qt.MouseButton.LeftButton)
+    app.processEvents()
+    assert page.selected_frame_id == "frame_5"
+    assert page.cards["frame_5"].property("cardSelected") is True
+    assert page.cards["frame_0"].property("cardSelected") is False
+    assert page.large_preview.pixmap().toImage().pixelColor(100, 100) == QColor("#0000ff")
+    assert page._preview_cache == previews
+    page.close()
+
+
+def test_three_step_previews_share_the_same_large_preview_position() -> None:
+    app = QApplication.instance() or QApplication([])
+    pages = [PhotoSelectionPage(), FrameDesignPage(), ResultPage()]
+    previews = [
+        pages[0].final_preview,
+        pages[1].large_preview,
+        pages[2].preview,
+    ]
+    for page in pages:
+        page.resize(1920, 1080)
+        page.show()
+    app.processEvents()
+
+    rects = [
+        (preview.mapTo(page, QPoint(0, 0)).x(), preview.width(), preview.height())
+        for page, preview in zip(pages, previews)
+    ]
+    assert max(x for x, _, _ in rects) - min(x for x, _, _ in rects) <= 2
+    assert max(width for _, width, _ in rects) - min(width for _, width, _ in rects) <= 2
+    assert max(height for _, _, height in rects) - min(height for _, _, height in rects) <= 2
+    for page in pages:
+        page.close()
+
+
+def test_photo_selection_uses_first_valid_frame_for_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(fast_config(tmp_path))
+    window._selected_layout_id = "grid_2x2"
+    expected_id = str(window.config.frames_for("grid_2x2")[0]["id"])
+    calls: list[tuple[str, str]] = []
+    original_render_preview = window._composer.render_preview
+
+    def record_preview(paths, layout_id, frame_id):
+        calls.append((layout_id, frame_id))
+        return original_render_preview(paths, layout_id, frame_id)
+
+    monkeypatch.setattr(window._composer, "render_preview", record_preview)
+    window._update_selection_preview([])
+    app.processEvents()
+    assert calls == [("grid_2x2", expected_id)]
+    assert not window.photo_selection_page._preview_pixmap.isNull()
+    close_test_window(window)
 
 
 def test_print_copy_controls_respect_minimum_and_admin_maximum() -> None:

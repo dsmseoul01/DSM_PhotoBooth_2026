@@ -51,6 +51,11 @@ QFrame#resultActionPanel {
     border: 1px solid #343434;
     border-radius: 20px;
 }
+QFrame#stepActionPanel {
+    background: #202020;
+    border: 1px solid #343434;
+    border-radius: 20px;
+}
 QFrame#resultPrintPanel {
     background: #272727;
     border: 1px solid #3a3a3a;
@@ -171,8 +176,12 @@ QLabel#frameDesignThumbnail {
     border-radius: 10px;
     color: #b0b0b0;
 }
-QScrollArea#frameCardScroll { background: transparent; border: none; }
-QScrollArea#frameCardScroll > QWidget > QWidget { background: transparent; }
+QScrollArea#frameCardScroll, QScrollArea#photoCardScroll {
+    background: transparent;
+    border: none;
+}
+QScrollArea#frameCardScroll > QWidget > QWidget,
+QScrollArea#photoCardScroll > QWidget > QWidget { background: transparent; }
 QScrollBar:horizontal {
     height: 18px;
     background: #242424;
@@ -185,6 +194,18 @@ QScrollBar::handle:horizontal {
     border-radius: 7px;
 }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar:vertical {
+    width: 18px;
+    background: #242424;
+    border-radius: 9px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    min-height: 70px;
+    background: #707070;
+    border-radius: 7px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QLabel#designCheck { color: #ffffff; font-size: 16px; font-weight: 800; }
 QLabel#cardTitle { font-size: 26px; font-weight: 800; }
 QLabel#cardDescription { font-size: 16px; color: #a3a3a3; }
@@ -250,11 +271,16 @@ QLabel#selectionBadge {
 QLabel#selectionStatus { color: #d0d0d0; font-size: 20px; }
 QLabel#previewTitle { color: #d0d0d0; font-size: 18px; font-weight: 700; }
 QLabel#finalFramePreview {
-    background: #222222;
-    border: 2px solid #3a3a3a;
+    background: #303030;
+    border: 1px solid #3a3a3a;
     border-radius: 14px;
     color: #858585;
-    padding: 8px;
+}
+QLabel#frameLargePreview {
+    background: #303030;
+    border: 1px solid #3a3a3a;
+    border-radius: 14px;
+    color: #858585;
 }
 QLabel#copyTitle { color: #bdbdbd; font-size: 20px; font-weight: 700; }
 QLabel#copyCount { min-width: 68px; color: #ffffff; font-size: 36px; font-weight: 800; }

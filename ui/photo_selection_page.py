@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
+    QScroller,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -37,6 +39,7 @@ class PhotoChoiceCard(QFrame):
         self.setObjectName("photoChoiceCard")
         self.setProperty("photoSelected", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(210)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -148,6 +151,12 @@ class PhotoPreviewLabel(QLabel):
         self._canvas_size = (1, 1)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(500, 750)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(280, 420)
+
     def set_slot_regions(
         self,
         photo_slots: list[list[int]] | list[tuple[int, int, int, int]],
@@ -208,29 +217,64 @@ class PhotoSelectionPage(QWidget):
         self._preview_pixmap = QPixmap()
         self._thumbnail_slot_size: tuple[int, int] | None = None
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 20, 24, 24)
-        outer.setSpacing(14)
+        outer.setContentsMargins(64, 30, 64, 38)
+        outer.setSpacing(20)
 
         title = QLabel("사진을 선택해 주세요")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         content = QHBoxLayout()
-        content.setSpacing(24)
+        content.setSpacing(46)
         self.grid_host = QWidget()
         self.grid = QGridLayout(self.grid_host)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(18)
         self.grid.setVerticalSpacing(16)
+        self.grid_scroll = QScrollArea()
+        self.grid_scroll.setObjectName("photoCardScroll")
+        self.grid_scroll.setWidgetResizable(True)
+        self.grid_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.grid_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.grid_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.grid_scroll.setWidget(self.grid_host)
+        QScroller.grabGesture(
+            self.grid_scroll.viewport(),
+            QScroller.ScrollerGestureType.LeftMouseButtonGesture,
+        )
+
         preview_panel = QVBoxLayout()
         preview_panel.setContentsMargins(0, 0, 0, 0)
+        preview_panel.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview_panel.addStretch(1)
         self.final_preview = PhotoPreviewLabel("사진을 순서대로 선택해 주세요")
         self.final_preview.setObjectName("finalFramePreview")
         self.final_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.final_preview.setMinimumSize(320, 480)
+        self.final_preview.setMinimumSize(280, 420)
+        self.final_preview.setMaximumSize(500, 750)
+        self.final_preview.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self.final_preview.slot_clicked.connect(self.deselect_preview_slot)
-        preview_panel.addWidget(self.final_preview, 1)
-        content.addWidget(self.grid_host, 5)
-        content.addLayout(preview_panel, 4)
+        preview_panel.addWidget(self.final_preview, 0, Qt.AlignmentFlag.AlignCenter)
+        preview_panel.addStretch(1)
+
+        action_panel = QFrame()
+        action_panel.setObjectName("stepActionPanel")
+        action_panel.setMinimumWidth(360)
+        action_panel.setMaximumWidth(620)
+        action_panel.setMinimumHeight(620)
+        action_panel.setMaximumHeight(810)
+        action_panel.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+        )
+        action_layout = QVBoxLayout(action_panel)
+        action_layout.setContentsMargins(30, 28, 30, 28)
+        action_layout.setSpacing(18)
+        action_layout.addWidget(self.grid_scroll, 1)
         self.selection_status = QLabel("0 / 4")
         self.selection_status.setObjectName("selectionStatus")
         self.selection_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -238,10 +282,13 @@ class PhotoSelectionPage(QWidget):
         self.confirm_button.setEnabled(False)
         self.confirm_button.clicked.connect(self._confirm)
 
+        action_layout.addWidget(self.selection_status)
+        action_layout.addWidget(self.confirm_button)
+        content.addLayout(preview_panel, 6)
+        content.addWidget(action_panel, 4, Qt.AlignmentFlag.AlignVCenter)
+
         outer.addWidget(title)
         outer.addLayout(content, 1)
-        outer.addWidget(self.selection_status)
-        outer.addWidget(self.confirm_button)
 
     def set_photos(self, paths: list[Path], required_count: int = 4) -> None:
         while self.grid.count():
