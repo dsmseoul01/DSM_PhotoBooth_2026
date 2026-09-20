@@ -376,22 +376,6 @@ class PhotoComposer:
                 raise CompositionError("프레임 PNG는 RGBA 형식이어야 합니다.")
             overlay = source_frame.convert("RGBA")
             try:
-                # Treat config slots as authoritative. This also normalizes a
-                # one-pixel export rounding edge found in some supplied PNGs.
-                alpha = overlay.getchannel("A")
-                for offset_x, offset_y in self._copy_offsets(layout):
-                    for x, y, width, height in self._slots(layout):
-                        alpha.paste(
-                            0,
-                            (
-                                x + offset_x,
-                                y + offset_y,
-                                x + offset_x + width,
-                                y + offset_y + height,
-                            ),
-                        )
-                overlay.putalpha(alpha)
-                alpha.close()
                 if overlay.size != render_size:
                     resized = overlay.resize(render_size, Image.Resampling.LANCZOS)
                     overlay.close()
