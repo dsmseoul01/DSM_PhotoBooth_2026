@@ -170,6 +170,12 @@ class ShootingPage(QWidget):
         self.progress.setText(f"{current} / {total}")
         self.message.setText("찰칵!" if remaining == 0 else "카메라를 봐주세요")
 
+    def show_initial_focus(self, total: int) -> None:
+        self.retry_button.hide()
+        self.countdown.setText("·")
+        self.progress.setText(f"1 / {total}")
+        self.message.setText("초점을 맞추고 있어요")
+
     def show_processing(self) -> None:
         self.countdown.setText("·")
         self.message.setText("사진을 저장하고 있어요")

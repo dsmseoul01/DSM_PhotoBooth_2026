@@ -626,6 +626,11 @@ class MainWindow(QMainWindow):
             self._selected_layout_id,
             resume=resume,
             wait_for_shooting_screen=wait_for_screen,
+            initial_live_view_af=(
+                wait_for_screen
+                and self.config.camera_autofocus
+                and self.config.live_view_enabled
+            ),
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
@@ -644,11 +649,14 @@ class MainWindow(QMainWindow):
         self._worker = worker
         thread.start()
 
-    def _show_shooting_screen(self) -> None:
+    def _show_shooting_screen(self, *, initial_live_view_af: bool = False) -> None:
         self._start_live_view()
-        self.shooting_page.update_countdown(
-            self.config.first_countdown_seconds, 1, self.config.capture_count
-        )
+        if initial_live_view_af:
+            self.shooting_page.show_initial_focus(self.config.capture_count)
+        else:
+            self.shooting_page.update_countdown(
+                self.config.first_countdown_seconds, 1, self.config.capture_count
+            )
         self.shooting_page.set_home_enabled(True)
         self._show_user_page(self.shooting_page)
 
@@ -657,7 +665,7 @@ class MainWindow(QMainWindow):
         if self._worker is None:
             return
         self.frame_selection_page.set_preparing(False)
-        self._show_shooting_screen()
+        self._show_shooting_screen(initial_live_view_af=self._worker.initial_live_view_af)
         if self.stack.currentWidget() is self.shooting_page:
             self._worker.acknowledge_shooting_screen()
 
@@ -1061,6 +1069,8 @@ class MainWindow(QMainWindow):
         if self._live_view_showing and self.stack.currentWidget() is self.shooting_page:
             self._last_live_view_frame_at = time.monotonic()
             self.shooting_page.preview.set_live_view_frame(jpeg)
+            if self._worker is not None:
+                self._worker.notify_live_view_frame()
 
     @Slot(str)
     def _on_live_view_warning(self, message: str) -> None:

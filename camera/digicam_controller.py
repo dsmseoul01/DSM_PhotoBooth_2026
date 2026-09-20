@@ -465,6 +465,19 @@ class DigiCamControlCameraController(CameraController):
         # This catches a cable/power change that happened after app startup.
         self.preflight()
 
+    def focus_live_view_once(self) -> None:
+        """Request one best-effort Live View AF without changing capture mode."""
+        connected = self._connected
+        try:
+            # digiCamControl's documented Live View window command. Keep this
+            # on the existing RemoteCmd lock, before the first countdown only.
+            self._command("do LiveView_Focus")
+        except CameraError:
+            # AF is optional preview preparation. A rejected focus request must
+            # not prevent the existing capture command from being attempted.
+            self._connected = connected
+            raise
+
     def capture(self, target_path: Path) -> Path:
         if (self._restart_required or not self._connected
                 or not self._prepared or not self._ready):

@@ -218,3 +218,54 @@ def test_real_adapter_simulated_end_to_end(tmp_path, monkeypatch, layout_id):
     window.return_home_after_result()
     assert window.stack.currentWidget() is window.waiting_page
     close_test_window(window)
+
+
+def test_initial_af_starts_after_first_live_view_frame(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    executable = tmp_path / "CameraControlRemoteCmd.exe"
+    executable.touch()
+    fake = FakeRemote()
+    monkeypatch.setattr("camera.digicam_controller.subprocess.run", fake)
+    window = MainWindow(replace(
+        fast_config(tmp_path), project_root=tmp_path, camera_mode="real",
+        digicamcontrol_path=executable, camera_autofocus=True,
+        live_view_enabled=True,
+    ))
+    # Simulate a running preview without opening digiCamControl's HTTP server.
+    monkeypatch.setattr(window, "_start_live_view", lambda: setattr(window, "_live_view_showing", True))
+    monkeypatch.setattr(window.shooting_page.preview, "set_live_view_frame", lambda _jpeg: None)
+    wait_until(app, lambda: not window._is_busy())
+
+    window.start_capture("grid_2x2")
+    wait_until(app, lambda: window.stack.currentWidget() is window.shooting_page)
+    assert window.shooting_page.countdown.text() == "·"
+    assert window.shooting_page.message.text() == "초점을 맞추고 있어요"
+    assert "do LiveView_Focus" not in fake.commands
+    assert not fake.downloads
+
+    window._on_live_view_frame(b"simulated frame")
+    wait_until(app, lambda: window.stack.currentWidget() is window.photo_selection_page)
+    assert fake.commands.count("do LiveView_Focus") == 1
+    assert len(fake.downloads) == 4
+    close_test_window(window)
+
+
+def test_noaf_capture_does_not_wait_for_live_view_frame(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    executable = tmp_path / "CameraControlRemoteCmd.exe"
+    executable.touch()
+    fake = FakeRemote()
+    monkeypatch.setattr("camera.digicam_controller.subprocess.run", fake)
+    window = MainWindow(replace(
+        fast_config(tmp_path), project_root=tmp_path, camera_mode="real",
+        digicamcontrol_path=executable, camera_autofocus=False,
+        live_view_enabled=True,
+    ))
+    monkeypatch.setattr(window, "_start_live_view", lambda: setattr(window, "_live_view_showing", True))
+    wait_until(app, lambda: not window._is_busy())
+
+    window.start_capture("grid_2x2")
+    wait_until(app, lambda: window.stack.currentWidget() is window.photo_selection_page)
+    assert "do LiveView_Focus" not in fake.commands
+    assert len([command for command in fake.commands if command.startswith("capturenoaf ")]) == 4
+    close_test_window(window)

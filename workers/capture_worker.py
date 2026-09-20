@@ -14,6 +14,9 @@ from photo.validation import validate_jpeg
 
 
 class CaptureWorker(QObject):
+    INITIAL_LIVE_VIEW_FRAME_TIMEOUT_SECONDS = 3.0
+    INITIAL_AF_SETTLE_SECONDS = 0.2
+
     prepared = Signal()
     countdown_changed = Signal(int, int, int)
     photo_saved = Signal(int, str)
@@ -31,6 +34,7 @@ class CaptureWorker(QObject):
         layout_id: str,
         resume: bool = False,
         wait_for_shooting_screen: bool = False,
+        initial_live_view_af: bool = False,
     ) -> None:
         super().__init__()
         self.config = config
@@ -40,7 +44,9 @@ class CaptureWorker(QObject):
         self.layout_id = layout_id
         self.resume = resume
         self.wait_for_shooting_screen = wait_for_shooting_screen
+        self.initial_live_view_af = initial_live_view_af and not resume
         self._shooting_screen_ready = threading.Event()
+        self._live_view_frame_ready = threading.Event()
         self._cancelled = False
         self._logger = logging.getLogger("dsm_photo_booth")
 
@@ -72,6 +78,10 @@ class CaptureWorker(QObject):
                 if self._cancelled:
                     raise InterruptedError("촬영이 취소되었습니다.")
 
+            initial_af_completed_at = None
+            if self.initial_live_view_af:
+                initial_af_completed_at = self._prepare_initial_live_view_af()
+
             for photo_number in range(1, self.config.capture_count + 1):
                 if self._cancelled:
                     raise InterruptedError()
@@ -90,6 +100,12 @@ class CaptureWorker(QObject):
                     if photo_number == 1
                     else self.config.countdown_seconds
                 )
+                if photo_number == 1 and initial_af_completed_at is not None:
+                    self._logger.info(
+                        "Initial Live View AF to first countdown: session=%s, elapsed=%.3fs",
+                        self.session.session_id,
+                        time.monotonic() - initial_af_completed_at,
+                    )
                 for remaining in range(countdown_seconds, -1, -1):
                     if self._cancelled:
                         raise InterruptedError("촬영이 취소되었습니다.")
@@ -128,10 +144,51 @@ class CaptureWorker(QObject):
     def cancel(self) -> None:
         self._cancelled = True
         self._shooting_screen_ready.set()
+        self._live_view_frame_ready.set()
         self.camera.cancel_pending_operation()
 
     def acknowledge_shooting_screen(self) -> None:
         self._shooting_screen_ready.set()
+
+    def notify_live_view_frame(self) -> None:
+        self._live_view_frame_ready.set()
+
+    def _prepare_initial_live_view_af(self) -> float:
+        if not self._live_view_frame_ready.wait(
+            self.INITIAL_LIVE_VIEW_FRAME_TIMEOUT_SECONDS
+        ):
+            self._logger.warning(
+                "Initial Live View AF skipped: session=%s, reason=no frame within %.1fs",
+                self.session.session_id,
+                self.INITIAL_LIVE_VIEW_FRAME_TIMEOUT_SECONDS,
+            )
+            return time.monotonic()
+        if self._cancelled:
+            raise InterruptedError("촬영이 취소되었습니다.")
+
+        command = "do LiveView_Focus"
+        started = time.monotonic()
+        self._logger.info(
+            "Initial Live View AF start: session=%s, command=%s",
+            self.session.session_id, command,
+        )
+        try:
+            self.camera.focus_live_view_once()
+        except Exception:
+            self._logger.exception(
+                "Initial Live View AF failed (capture continues): session=%s, "
+                "command=%s, elapsed=%.3fs",
+                self.session.session_id, command, time.monotonic() - started,
+            )
+        else:
+            self._logger.info(
+                "Initial Live View AF command accepted: session=%s, command=%s, "
+                "elapsed=%.3fs",
+                self.session.session_id, command, time.monotonic() - started,
+            )
+        completed_at = time.monotonic()
+        self._interruptible_wait(int(self.INITIAL_AF_SETTLE_SECONDS * 1000))
+        return completed_at
 
     def _interruptible_wait(self, milliseconds: int) -> None:
         deadline = time.monotonic() + milliseconds / 1000

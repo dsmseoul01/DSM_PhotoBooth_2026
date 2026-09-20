@@ -497,3 +497,122 @@ def test_capture_worker_waits_for_screen_after_preflight(remote, tmp_path):
     finally:
         worker.acknowledge_shooting_screen()
         thread.join(5)
+
+
+def test_initial_live_view_af_waits_for_frame_and_runs_once(remote, tmp_path):
+    camera, fake = remote
+    base = replace(
+        config(), camera_mode="real", camera_autofocus=True,
+        live_view_enabled=True, first_countdown_seconds=0,
+        countdown_seconds=0, countdown_interval_ms=1, capture_count=4,
+    )
+    session = SessionManager(tmp_path / "sessions").create()
+    worker = CaptureWorker(
+        base, camera, None, session, "grid_2x2",
+        wait_for_shooting_screen=True, initial_live_view_af=True,
+    )
+    worker.INITIAL_AF_SETTLE_SECONDS = 0
+    prepared = threading.Event()
+    countdowns = []
+    failures = []
+    worker.prepared.connect(prepared.set, Qt.ConnectionType.DirectConnection)
+    worker.countdown_changed.connect(
+        lambda *values: countdowns.append(values), Qt.ConnectionType.DirectConnection
+    )
+    worker.failed.connect(failures.append, Qt.ConnectionType.DirectConnection)
+    thread = threading.Thread(target=worker.run)
+    thread.start()
+    try:
+        assert prepared.wait(5)
+        worker.acknowledge_shooting_screen()
+        assert not countdowns
+        assert "do LiveView_Focus" not in fake.commands
+        worker.notify_live_view_frame()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert not failures
+        assert len(countdowns) == 4
+        assert fake.commands.count("do LiveView_Focus") == 1
+        focus_index = fake.commands.index("do LiveView_Focus")
+        capture_indices = [
+            i for i, command in enumerate(fake.commands)
+            if command.startswith("capture ")
+        ]
+        assert len(capture_indices) == 4
+        assert focus_index < capture_indices[0]
+    finally:
+        if thread.is_alive():
+            worker.cancel()
+        thread.join(5)
+
+
+def test_initial_live_view_af_failure_does_not_block_capture(remote, tmp_path, monkeypatch, caplog):
+    camera, fake = remote
+    base = replace(
+        config(), camera_mode="real", camera_autofocus=True,
+        live_view_enabled=True, first_countdown_seconds=0,
+        countdown_seconds=0, countdown_interval_ms=1, capture_count=4,
+    )
+    session = SessionManager(tmp_path / "sessions").create()
+    worker = CaptureWorker(
+        base, camera, None, session, "grid_2x2", initial_live_view_af=True,
+    )
+    worker.INITIAL_AF_SETTLE_SECONDS = 0
+    monkeypatch.setattr(camera, "focus_live_view_once", lambda: (_ for _ in ()).throw(CameraError("AF failed")))
+    worker.notify_live_view_frame()
+    failures = []
+    worker.failed.connect(failures.append, Qt.ConnectionType.DirectConnection)
+
+    with caplog.at_level("INFO", logger="dsm_photo_booth"):
+        worker.run()
+
+    assert not failures
+    assert "Initial Live View AF failed" in caplog.text
+    assert len([command for command in fake.commands if command.startswith("capture ")]) == 4
+
+
+def test_initial_live_view_af_skips_when_preview_has_no_frame(remote, tmp_path, caplog):
+    camera, fake = remote
+    base = replace(
+        config(), camera_mode="real", camera_autofocus=True,
+        live_view_enabled=True, first_countdown_seconds=0,
+        countdown_seconds=0, countdown_interval_ms=1, capture_count=4,
+    )
+    session = SessionManager(tmp_path / "sessions").create()
+    worker = CaptureWorker(
+        base, camera, None, session, "grid_2x2", initial_live_view_af=True,
+    )
+    worker.INITIAL_LIVE_VIEW_FRAME_TIMEOUT_SECONDS = 0.01
+    failures = []
+    worker.failed.connect(failures.append, Qt.ConnectionType.DirectConnection)
+
+    with caplog.at_level("INFO", logger="dsm_photo_booth"):
+        worker.run()
+
+    assert not failures
+    assert "Initial Live View AF skipped" in caplog.text
+    assert "do LiveView_Focus" not in fake.commands
+    assert len([command for command in fake.commands if command.startswith("capture ")]) == 4
+
+
+def test_initial_live_view_af_remote_failure_preserves_capture_attempt(remote, tmp_path, monkeypatch):
+    camera, fake = remote
+    camera.prepare_capture()
+    original_run = fake.__call__
+
+    def reject_focus(args, **kwargs):
+        if args[2] == "do LiveView_Focus":
+            fake.commands.append(args[2])
+            return subprocess.CompletedProcess(
+                args, 0, ":;response:error;message:AF failed;", ""
+            )
+        return original_run(args, **kwargs)
+
+    monkeypatch.setattr("camera.digicam_controller.subprocess.run", reject_focus)
+    with pytest.raises(CameraError):
+        camera.focus_live_view_once()
+    assert camera.is_connected()
+    target = tmp_path / "original_01.jpg"
+    camera.capture(target)
+    assert validate_jpeg(target) is None
+    assert fake.commands.count("do LiveView_Focus") == 1
