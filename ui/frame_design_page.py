@@ -117,7 +117,7 @@ class FrameDesignPage(QWidget):
         self.selected_filter_id = "normal"
         self.cards: dict[str, FrameDesignCard] = {}
         self._preview_cache: dict[str, QPixmap] = {}
-        self._large_preview_cache: dict[str | tuple[str, str], QPixmap] = {}
+        self._large_preview_cache: dict[tuple[str, str], QPixmap] = {}
         self._column_count = 0
 
         layout = QVBoxLayout(self)
@@ -244,7 +244,10 @@ class FrameDesignPage(QWidget):
         self._refresh_filter_buttons()
         self.capture_button.setEnabled(False)
         self._preview_cache = dict(previews)
-        self._large_preview_cache = dict(large_previews or previews)
+        self._large_preview_cache = {
+            (frame_id, "normal"): preview
+            for frame_id, preview in (large_previews or {}).items()
+        }
         self.cut_guide_label.setVisible(layout_id == "vertical_strip")
         for frame in frames:
             frame_id = str(frame["id"])
@@ -281,7 +284,9 @@ class FrameDesignPage(QWidget):
         for card_id, card in self.cards.items():
             card.set_selected(card_id == frame_id)
         self._refresh_large_preview()
-        self.capture_button.setEnabled(True)
+        self.capture_button.setEnabled(
+            (frame_id, self.selected_filter_id) in self._large_preview_cache
+        )
         self._request_large_preview()
 
     def select_filter(self, filter_id: str) -> None:
@@ -290,6 +295,9 @@ class FrameDesignPage(QWidget):
         self.selected_filter_id = filter_id
         self._refresh_filter_buttons()
         self._refresh_large_preview()
+        self.capture_button.setEnabled(
+            (self.selected_frame_id, filter_id) in self._large_preview_cache
+        )
         self._request_large_preview()
 
     def set_filtered_large_preview(
@@ -303,6 +311,13 @@ class FrameDesignPage(QWidget):
             and filter_id == self.selected_filter_id
         ):
             self._refresh_large_preview()
+            self.capture_button.setEnabled(True)
+
+    def set_large_preview_failed(self, frame_id: str, filter_id: str) -> None:
+        if frame_id == self.selected_frame_id and filter_id == self.selected_filter_id:
+            self.large_preview.setPixmap(QPixmap())
+            self.large_preview.setText("미리보기를 표시할 수 없습니다")
+            self.capture_button.setEnabled(True)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -340,12 +355,12 @@ class FrameDesignPage(QWidget):
 
     def _refresh_large_preview(self) -> None:
         preview = self._large_preview_cache.get(
-            (self.selected_frame_id, self.selected_filter_id),
-            self._large_preview_cache.get(self.selected_frame_id, QPixmap()),
+            (self.selected_frame_id, self.selected_filter_id), QPixmap()
         )
         if preview.isNull():
-            self.large_preview.setPixmap(QPixmap())
-            self.large_preview.setText("미리보기를 표시할 수 없습니다")
+            current = self.large_preview.pixmap()
+            if current is None or current.isNull():
+                self.large_preview.setText("미리보기 준비 중…")
             return
         self.large_preview.setText("")
         self.large_preview.setPixmap(
@@ -367,7 +382,8 @@ class FrameDesignPage(QWidget):
             button.style().polish(button)
 
     def _request_large_preview(self) -> None:
-        if self.selected_frame_id and self.selected_filter_id != "normal":
+        cache_key = (self.selected_frame_id, self.selected_filter_id)
+        if self.selected_frame_id and cache_key not in self._large_preview_cache:
             self.large_preview_requested.emit(
                 self.selected_frame_id, self.selected_filter_id
             )

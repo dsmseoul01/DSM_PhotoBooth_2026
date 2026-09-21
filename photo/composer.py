@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -39,6 +41,47 @@ class PhotoComposer:
         self.frame_path = frame_path
         self.mirror_photos = mirror_photos
         self._logger = logging.getLogger("dsm_photo_booth")
+        self._render_lock = RLock()
+        self._preview_cache_lock = RLock()
+        self._preview_session_id: str | None = None
+        self._preview_source_cache: OrderedDict[
+            tuple[Path, int, int, tuple[int, int] | None, tuple[int, int], bool, int],
+            Image.Image,
+        ] = OrderedDict()
+        self._frame_overlay_cache: OrderedDict[
+            tuple[Path, int, int, tuple[int, int]], Image.Image
+        ] = OrderedDict()
+        self._preview_source_cache_limit = 24
+        self._frame_overlay_cache_limit = 24
+
+    def begin_preview_session(self, session_id: str) -> None:
+        """Start one session-scoped preview cache without affecting final output."""
+        with self._render_lock, self._preview_cache_lock:
+            if self._preview_session_id == session_id:
+                return
+            self._close_cache_images(self._preview_source_cache)
+            self._preview_session_id = session_id
+
+    def end_preview_session(self, session_id: str | None = None) -> None:
+        """Release decoded session photos; frame overlays remain app-scoped."""
+        with self._render_lock, self._preview_cache_lock:
+            if session_id is not None and session_id != self._preview_session_id:
+                return
+            self._close_cache_images(self._preview_source_cache)
+            self._preview_session_id = None
+
+    def clear_preview_caches(self) -> None:
+        """Release all preview-only Pillow images during application shutdown."""
+        with self._render_lock, self._preview_cache_lock:
+            self._close_cache_images(self._preview_source_cache)
+            self._close_cache_images(self._frame_overlay_cache)
+            self._preview_session_id = None
+
+    @staticmethod
+    def _close_cache_images(cache: OrderedDict[Any, Image.Image]) -> None:
+        for image in cache.values():
+            image.close()
+        cache.clear()
 
     def compose(
         self,
@@ -93,6 +136,8 @@ class PhotoComposer:
         frame_id: str,
         preview_size: tuple[int, int] = (360, 540),
         filter_id: str = FILTER_NORMAL,
+        *,
+        cache_session_id: str | None = None,
     ) -> Image.Image:
         """Returns a preview rendered by the same path as the final JPEG."""
         return self.render_image(
@@ -102,6 +147,7 @@ class PhotoComposer:
             allow_partial=True,
             target_size=preview_size,
             filter_id=filter_id,
+            preview_cache_session_id=cache_session_id,
         )
 
     def render_neutral_preview(
@@ -120,6 +166,53 @@ class PhotoComposer:
             apply_decorative_frame=False,
         )
 
+    def render_frame_thumbnail(
+        self,
+        layout_id: str,
+        frame_id: str,
+        preview_size: tuple[int, int] = (300, 450),
+    ) -> Image.Image:
+        with self._render_lock:
+            return self._render_frame_thumbnail(
+                layout_id, frame_id, preview_size
+            )
+
+    def _render_frame_thumbnail(
+        self,
+        layout_id: str,
+        frame_id: str,
+        preview_size: tuple[int, int],
+    ) -> Image.Image:
+        """Render a frame-only thumbnail with fixed neutral photo placeholders."""
+        _, layout = self._layout(layout_id)
+        if preview_size[0] < 1 or preview_size[1] < 1:
+            raise CompositionError("미리보기 크기가 올바르지 않습니다.")
+        canvas = Image.new(
+            "RGBA", preview_size, layout.get("background_color", "#ffffff")
+        )
+        scale_x = preview_size[0] / self.canvas_size[0]
+        scale_y = preview_size[1] / self.canvas_size[1]
+        draw = ImageDraw.Draw(canvas)
+        for offset_x, offset_y in self._copy_offsets(layout):
+            for x, y, width, height in self._slots(layout):
+                draw.rectangle(
+                    (
+                        round((x + offset_x) * scale_x),
+                        round((y + offset_y) * scale_y),
+                        round((x + offset_x + width) * scale_x) - 1,
+                        round((y + offset_y + height) * scale_y) - 1,
+                    ),
+                    fill="#a8a8a8",
+                )
+        try:
+            self._apply_frame(
+                canvas, layout, frame_id, preview_size, use_cache=True
+            )
+            return canvas
+        except Exception:
+            canvas.close()
+            raise
+
     def render_image(
         self,
         source_paths: list[Path],
@@ -130,6 +223,31 @@ class PhotoComposer:
         target_size: tuple[int, int] | None = None,
         apply_decorative_frame: bool = True,
         filter_id: str = FILTER_NORMAL,
+        preview_cache_session_id: str | None = None,
+    ) -> Image.Image:
+        with self._render_lock:
+            return self._render_image(
+                source_paths,
+                layout_id,
+                frame_id,
+                allow_partial=allow_partial,
+                target_size=target_size,
+                apply_decorative_frame=apply_decorative_frame,
+                filter_id=filter_id,
+                preview_cache_session_id=preview_cache_session_id,
+            )
+
+    def _render_image(
+        self,
+        source_paths: list[Path],
+        layout_id: str,
+        frame_id: str | None,
+        *,
+        allow_partial: bool,
+        target_size: tuple[int, int] | None = None,
+        apply_decorative_frame: bool = True,
+        filter_id: str = FILTER_NORMAL,
+        preview_cache_session_id: str | None = None,
     ) -> Image.Image:
         _, layout = self._layout(layout_id)
         slots = self._slots(layout)
@@ -149,28 +267,47 @@ class PhotoComposer:
         )
         canvas = Image.new("RGBA", render_size, background)
         prepared_sources: list[Image.Image] = []
+        preview_working_sources: dict[Path, Image.Image] = {}
         try:
             preview_decode_size = (
                 (render_size[0] * 2, render_size[1] * 2)
                 if render_size != self.canvas_size
                 else None
             )
-            prepared_sources = self._load_sources(
-                source_paths, preview_decode_size
+            use_source_cache = (
+                allow_partial
+                and preview_cache_session_id is not None
+                and preview_cache_session_id == self._preview_session_id
             )
+            if not use_source_cache:
+                prepared_sources = self._load_sources(
+                    source_paths, preview_decode_size
+                )
             scale_x = render_size[0] / self.canvas_size[0]
             scale_y = render_size[1] / self.canvas_size[1]
-            for offset_x, offset_y in self._copy_offsets(layout):
+            for copy_index, (offset_x, offset_y) in enumerate(
+                self._copy_offsets(layout)
+            ):
                 for index, rectangle in enumerate(slots):
-                    if index >= len(prepared_sources):
+                    if index >= len(source_paths):
                         continue
                     x, y, width, height = rectangle
                     target_width = max(1, round(width * scale_x))
                     target_height = max(1, round(height * scale_y))
-                    fitted = fit_photo_to_slot(
-                        prepared_sources[index], (target_width, target_height),
-                        mirror=self.mirror_photos,
-                    ).convert("RGBA")
+                    if use_source_cache:
+                        fitted = self._cached_preview_photo(
+                            source_paths[index],
+                            preview_decode_size,
+                            (target_width, target_height),
+                            copy_index,
+                            preview_cache_session_id,
+                            preview_working_sources,
+                        ).convert("RGBA")
+                    else:
+                        fitted = fit_photo_to_slot(
+                            prepared_sources[index], (target_width, target_height),
+                            mirror=self.mirror_photos,
+                        ).convert("RGBA")
                     filtered = apply_photo_filter(fitted, filter_id)
                     if filtered is not fitted:
                         fitted.close()
@@ -187,7 +324,11 @@ class PhotoComposer:
             frame_applied = False
             if apply_decorative_frame:
                 frame_applied = self._apply_frame(
-                    canvas, layout, frame_id, render_size
+                    canvas,
+                    layout,
+                    frame_id,
+                    render_size,
+                    use_cache=allow_partial,
                 )
             else:
                 self._draw_neutral_layout(canvas, layout, render_size)
@@ -204,6 +345,8 @@ class PhotoComposer:
             raise CompositionError(f"이미지 합성에 실패했습니다: {exc}") from exc
         finally:
             for source in prepared_sources:
+                source.close()
+            for source in preview_working_sources.values():
                 source.close()
 
     def _draw_neutral_layout(
@@ -310,6 +453,71 @@ class PhotoComposer:
                 source.close()
             raise
 
+    def _cached_preview_photo(
+        self,
+        source_path: Path,
+        preview_decode_size: tuple[int, int] | None,
+        target_size: tuple[int, int],
+        copy_index: int,
+        session_id: str,
+        working_sources: dict[Path, Image.Image],
+    ) -> Image.Image:
+        """Return an isolated cached crop used only by session previews."""
+        if not source_path.is_file():
+            raise CompositionError(f"원본 사진이 없습니다: {source_path}")
+        resolved_path = source_path.resolve()
+        stat = resolved_path.stat()
+        key = (
+            resolved_path,
+            stat.st_mtime_ns,
+            stat.st_size,
+            preview_decode_size,
+            target_size,
+            self.mirror_photos,
+            copy_index,
+        )
+        with self._preview_cache_lock:
+            if session_id == self._preview_session_id:
+                cached = self._preview_source_cache.get(key)
+                if cached is not None:
+                    self._preview_source_cache.move_to_end(key)
+                    return cached.copy()
+
+        prepared = working_sources.get(resolved_path)
+        if prepared is None:
+            with Image.open(resolved_path) as source:
+                if preview_decode_size:
+                    source.draft("RGB", preview_decode_size)
+                prepared = ImageOps.exif_transpose(source).convert("RGB")
+                if preview_decode_size:
+                    prepared.thumbnail(preview_decode_size, Image.Resampling.LANCZOS)
+            working_sources[resolved_path] = prepared
+        fitted = fit_photo_to_slot(
+            prepared, target_size, mirror=self.mirror_photos
+        )
+
+        with self._preview_cache_lock:
+            if session_id != self._preview_session_id:
+                return fitted
+            stale_keys = [
+                existing_key
+                for existing_key in self._preview_source_cache
+                if existing_key[0] == resolved_path
+                and existing_key[1:3] != key[1:3]
+            ]
+            for stale_key in stale_keys:
+                self._preview_source_cache.pop(stale_key).close()
+            existing = self._preview_source_cache.get(key)
+            if existing is not None:
+                fitted.close()
+                self._preview_source_cache.move_to_end(key)
+                return existing.copy()
+            self._preview_source_cache[key] = fitted.copy()
+            while len(self._preview_source_cache) > self._preview_source_cache_limit:
+                _, evicted = self._preview_source_cache.popitem(last=False)
+                evicted.close()
+        return fitted
+
     def _slots(self, layout: dict[str, Any]) -> list[tuple[int, int, int, int]]:
         raw_slots = layout.get("photo_slots", [])
         slots: list[tuple[int, int, int, int]] = []
@@ -367,6 +575,8 @@ class PhotoComposer:
         layout: dict[str, Any],
         frame_id: str | None,
         render_size: tuple[int, int],
+        *,
+        use_cache: bool = False,
     ) -> bool:
         definition = self._frame_definition(layout, frame_id)
         path = Path(definition["path"]) if definition else self.frame_path
@@ -374,23 +584,68 @@ class PhotoComposer:
             if definition:
                 raise CompositionError(f"프레임 PNG가 없습니다: {path}")
             return False
-        with Image.open(path) as source_frame:
-            if definition and source_frame.size != self.canvas_size:
+        overlay = self._load_frame_overlay(
+            path, render_size, validate_definition=definition is not None,
+            use_cache=use_cache,
+        )
+        try:
+            canvas.alpha_composite(overlay)
+        finally:
+            overlay.close()
+        return True
+
+    def _load_frame_overlay(
+        self,
+        path: Path,
+        render_size: tuple[int, int],
+        *,
+        validate_definition: bool,
+        use_cache: bool,
+    ) -> Image.Image:
+        resolved_path = path.resolve()
+        stat = resolved_path.stat()
+        key = (resolved_path, stat.st_mtime_ns, stat.st_size, render_size)
+        if use_cache:
+            with self._preview_cache_lock:
+                cached = self._frame_overlay_cache.get(key)
+                if cached is not None:
+                    self._frame_overlay_cache.move_to_end(key)
+                    return cached.copy()
+
+        with Image.open(resolved_path) as source_frame:
+            if validate_definition and source_frame.size != self.canvas_size:
                 raise CompositionError(
                     f"프레임 PNG 크기는 {self.canvas_size[0]}×{self.canvas_size[1]}px여야 합니다."
                 )
-            if definition and source_frame.mode != "RGBA":
+            if validate_definition and source_frame.mode != "RGBA":
                 raise CompositionError("프레임 PNG는 RGBA 형식이어야 합니다.")
             overlay = source_frame.convert("RGBA")
-            try:
-                if overlay.size != render_size:
-                    resized = overlay.resize(render_size, Image.Resampling.LANCZOS)
-                    overlay.close()
-                    overlay = resized
-                canvas.alpha_composite(overlay)
-            finally:
+        if overlay.size != render_size:
+            resized = overlay.resize(render_size, Image.Resampling.LANCZOS)
+            overlay.close()
+            overlay = resized
+
+        if not use_cache:
+            return overlay
+        with self._preview_cache_lock:
+            stale_keys = [
+                existing_key
+                for existing_key in self._frame_overlay_cache
+                if existing_key[0] == resolved_path
+                and existing_key[1:3] != key[1:3]
+            ]
+            for stale_key in stale_keys:
+                self._frame_overlay_cache.pop(stale_key).close()
+            existing = self._frame_overlay_cache.get(key)
+            if existing is not None:
                 overlay.close()
-        return True
+                self._frame_overlay_cache.move_to_end(key)
+                return existing.copy()
+            self._frame_overlay_cache[key] = overlay.copy()
+            while len(self._frame_overlay_cache) > self._frame_overlay_cache_limit:
+                _, evicted = self._frame_overlay_cache.popitem(last=False)
+                evicted.close()
+        return overlay
 
     def _draw_footer(
         self,

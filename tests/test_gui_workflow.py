@@ -103,6 +103,11 @@ def select_photos_and_finish(
         page.select_index(index)
     assert page.model is not None
     assert page.model.selected_indices == order
+    wait_until(
+        app,
+        lambda: window._selection_preview_thread is None
+        and window._queued_selection_preview_request is None,
+    )
     assert not page._preview_pixmap.isNull()
     assert page.confirm_button.isEnabled()
     page.confirm_button.click()
@@ -123,6 +128,7 @@ def select_photos_and_finish(
     assert not window._current_session.result_path.exists()
     chosen_frame_id = str(window.config.frames_for(window._selected_layout_id)[-1]["id"])
     window.frame_design_page.select_frame(chosen_frame_id)
+    wait_until(app, window.frame_design_page.capture_button.isEnabled)
     window.frame_design_page.capture_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
     return chosen_frame_id
@@ -431,7 +437,7 @@ def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> Non
         preview.fill(QColor("#ff0000" if index == 0 else "#0000ff"))
         previews[str(frame["id"])] = preview
 
-    page.set_frames("2×2 4컷", frames, previews, "frame_0")
+    page.set_frames("2×2 4컷", frames, previews, "frame_0", previews)
     page.resize(1920, 1080)
     page.show()
     app.processEvents()
@@ -512,6 +518,51 @@ def test_frame_design_large_preview_uses_separate_high_quality_cache() -> None:
     page.close()
 
 
+def test_frame_design_keeps_current_preview_until_latest_selection_is_ready() -> None:
+    app = QApplication.instance() or QApplication([])
+    page = FrameDesignPage()
+    thumbnail = QPixmap(300, 450)
+    thumbnail.fill(QColor("#777777"))
+    initial = QPixmap(420, 630)
+    initial.fill(QColor("#ff0000"))
+    requested: list[tuple[str, str]] = []
+    page.large_preview_requested.connect(
+        lambda frame_id, filter_id: requested.append((frame_id, filter_id))
+    )
+    page.set_frames(
+        "2×2",
+        [{"id": "one"}, {"id": "two"}, {"id": "three"}],
+        {"one": thumbnail, "two": thumbnail, "three": thumbnail},
+        "one",
+        {"one": initial},
+        "grid_2x2",
+    )
+    page.show()
+    app.processEvents()
+
+    page.select_frame("two")
+    page.select_frame("three")
+    assert requested == [("two", "normal"), ("three", "normal")]
+    assert page.large_preview.pixmap().toImage().pixelColor(100, 100) == QColor(
+        "#ff0000"
+    )
+
+    stale = QPixmap(420, 630)
+    stale.fill(QColor("#00ff00"))
+    page.set_filtered_large_preview("two", "normal", stale)
+    assert page.large_preview.pixmap().toImage().pixelColor(100, 100) == QColor(
+        "#ff0000"
+    )
+
+    latest = QPixmap(420, 630)
+    latest.fill(QColor("#0000ff"))
+    page.set_filtered_large_preview("three", "normal", latest)
+    assert page.large_preview.pixmap().toImage().pixelColor(100, 100) == QColor(
+        "#0000ff"
+    )
+    page.close()
+
+
 def test_frame_design_filter_controls_request_only_filtered_large_preview() -> None:
     app = QApplication.instance() or QApplication([])
     page = FrameDesignPage()
@@ -523,7 +574,7 @@ def test_frame_design_filter_controls_request_only_filtered_large_preview() -> N
     )
     page.set_frames(
         "2×2", [{"id": "one"}],
-        {"one": preview}, "one", layout_id="grid_2x2",
+        {"one": preview}, "one", {"one": preview}, layout_id="grid_2x2",
     )
     page.show()
     app.processEvents()
@@ -622,15 +673,68 @@ def test_photo_selection_uses_first_valid_frame_for_preview(
     calls: list[tuple[str, str, tuple[int, int]]] = []
     original_render_preview = window._composer.render_preview
 
-    def record_preview(paths, layout_id, frame_id, preview_size):
+    def record_preview(
+        paths,
+        layout_id,
+        frame_id,
+        preview_size,
+        *,
+        cache_session_id=None,
+    ):
         calls.append((layout_id, frame_id, preview_size))
-        return original_render_preview(paths, layout_id, frame_id, preview_size)
+        return original_render_preview(
+            paths,
+            layout_id,
+            frame_id,
+            preview_size,
+            cache_session_id=cache_session_id,
+        )
 
     monkeypatch.setattr(window._composer, "render_preview", record_preview)
     window._update_selection_preview([])
-    app.processEvents()
+    wait_until(app, lambda: window._selection_preview_thread is None)
     assert calls == [("grid_2x2", expected_id, (1200, 1800))]
     assert not window.photo_selection_page._preview_pixmap.isNull()
+    close_test_window(window)
+
+
+def test_photo_selection_preview_applies_only_latest_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(fast_config(tmp_path))
+    calls: list[int] = []
+
+    def delayed_preview(
+        paths,
+        _layout_id,
+        _frame_id,
+        preview_size,
+        *,
+        cache_session_id=None,
+    ):
+        del cache_session_id
+        calls.append(len(paths))
+        if len(paths) == 1:
+            time.sleep(0.05)
+        colors = {1: "red", 2: "green", 3: "blue"}
+        return Image.new("RGB", preview_size, colors[len(paths)])
+
+    monkeypatch.setattr(window._composer, "render_preview", delayed_preview)
+    window._update_selection_preview([Path("one.jpg")])
+    window._update_selection_preview([Path("one.jpg"), Path("two.jpg")])
+    window._update_selection_preview(
+        [Path("one.jpg"), Path("two.jpg"), Path("three.jpg")]
+    )
+    wait_until(
+        app,
+        lambda: window._selection_preview_thread is None
+        and window._queued_selection_preview_request is None,
+    )
+
+    assert calls == [1, 3]
+    preview = window.photo_selection_page._preview_pixmap.toImage()
+    assert preview.pixelColor(20, 20) == QColor("blue")
     close_test_window(window)
 
 
@@ -908,6 +1012,7 @@ def test_six_captures_require_ordered_four_photo_selection(tmp_path: Path) -> No
     window.frame_design_page.select_frame(
         window.config.default_frame_id_for("grid_2x2")
     )
+    wait_until(app, window.frame_design_page.capture_button.isEnabled)
     window.frame_design_page.capture_button.click()
     wait_until(app, lambda: window.stack.currentWidget() is window.result_page)
     assert list((tmp_path / "sessions").glob("*/result.jpg"))

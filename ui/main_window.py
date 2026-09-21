@@ -6,6 +6,7 @@ import time
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import QThread, Qt, Slot
 from PySide6.QtGui import (
@@ -48,8 +49,9 @@ from ui.waiting_page import WaitingPage
 from workers.capture_worker import CaptureWorker
 from workers.camera_status_worker import CameraStatusWorker
 from workers.compose_worker import ComposeWorker
-from workers.frame_preview_worker import FramePreviewWorker
+from workers.frame_preview_worker import FramePreviewWorker, LargeFramePreviewWorker
 from workers.live_view_worker import LiveViewWorker
+from workers.photo_selection_preview_worker import PhotoSelectionPreviewWorker
 from workers.print_worker import PrintWorker
 from workers.upload_worker import UploadWorker
 
@@ -80,6 +82,22 @@ class MainWindow(QMainWindow):
         self._compose_worker: ComposeWorker | None = None
         self._frame_preview_thread: QThread | None = None
         self._frame_preview_worker: FramePreviewWorker | None = None
+        self._large_preview_thread: QThread | None = None
+        self._large_preview_worker: LargeFramePreviewWorker | None = None
+        self._selection_preview_thread: QThread | None = None
+        self._selection_preview_worker: PhotoSelectionPreviewWorker | None = None
+        self._active_selection_preview_request: (
+            tuple[str, str, str, str, tuple[Path, ...]] | None
+        ) = None
+        self._queued_selection_preview_request: (
+            tuple[str, str, str, str, tuple[Path, ...]] | None
+        ) = None
+        self._latest_selection_preview_request_id: str | None = None
+        self._pending_selection_preview_result: tuple[str, str, bytes] | None = None
+        self._active_large_preview_request: tuple[str, str, str] | None = None
+        self._queued_large_preview_request: tuple[str, str, str] | None = None
+        self._pending_large_preview_result: tuple[str, str, str, bytes] | None = None
+        self._frame_thumbnail_cache: dict[str, dict[str, bytes]] = {}
         self._upload_jobs: dict[str, tuple[QThread, UploadWorker]] = {}
         self._pending_result_path: Path | None = None
         self._pending_selection_paths: list[Path] = []
@@ -531,6 +549,10 @@ class MainWindow(QMainWindow):
             )
             return
         self._current_session = session
+        self._latest_selection_preview_request_id = None
+        self._queued_selection_preview_request = None
+        self._pending_selection_preview_result = None
+        self._composer.begin_preview_session(session.session_id)
 
         self._launch_capture_worker(session)
 
@@ -661,6 +683,13 @@ class MainWindow(QMainWindow):
         self._stop_live_view()
         if self._return_home_after_capture:
             self._return_home_after_capture = False
+            if self._current_session is not None:
+                self._composer.end_preview_session(
+                    self._current_session.session_id
+                )
+            self._latest_selection_preview_request_id = None
+            self._queued_selection_preview_request = None
+            self._pending_selection_preview_result = None
             self._pending_result_path = None
             self._pending_selection_paths = []
             self._pending_capture_error = ""
@@ -695,23 +724,106 @@ class MainWindow(QMainWindow):
             frames = self.config.frames_for(self._selected_layout_id)
             if not frames:
                 raise ValueError("선택할 프레임 디자인이 없습니다.")
-            preview = self._composer.render_preview(
-                [Path(path) for path in selected_paths],
+            session_id = (
+                self._current_session.session_id
+                if self._current_session is not None
+                else "__preview__"
+            )
+            signature = (
+                session_id,
                 self._selected_layout_id,
                 str(frames[0]["id"]),
-                (self.config.output_width, self.config.output_height),
+                tuple(Path(path) for path in selected_paths),
             )
-            try:
-                data = BytesIO()
-                preview.save(data, format="PNG")
-                pixmap = QPixmap()
-                pixmap.loadFromData(data.getvalue(), "PNG")
-                self.photo_selection_page.set_preview(pixmap)
-            finally:
-                preview.close()
+            active = self._active_selection_preview_request
+            if active is not None and active[1:] == signature:
+                self._latest_selection_preview_request_id = active[0]
+                self._queued_selection_preview_request = None
+                return
+            queued = self._queued_selection_preview_request
+            if queued is not None and queued[1:] == signature:
+                self._latest_selection_preview_request_id = queued[0]
+                return
+            request = (uuid4().hex, *signature)
+            self._latest_selection_preview_request_id = request[0]
+            if self._selection_preview_thread is not None:
+                self._queued_selection_preview_request = request
+                return
+            self._start_selection_preview(request)
         except Exception:
             self._logger.exception("사진 선택 미리보기 생성 실패")
-            self.photo_selection_page.set_preview(QPixmap())
+
+    def _start_selection_preview(
+        self, request: tuple[str, str, str, str, tuple[Path, ...]]
+    ) -> None:
+        request_id, session_id, layout_id, frame_id, paths = request
+        self._active_selection_preview_request = request
+        self._pending_selection_preview_result = None
+        thread = QThread(self)
+        worker = PhotoSelectionPreviewWorker(
+            self._composer,
+            request_id,
+            session_id,
+            list(paths),
+            layout_id,
+            frame_id,
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_selection_preview_completed)
+        worker.failed.connect(self._on_selection_preview_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._on_selection_preview_thread_finished)
+        thread.finished.connect(thread.deleteLater)
+        self._selection_preview_thread = thread
+        self._selection_preview_worker = worker
+        thread.start()
+
+    @Slot(str, str, bytes)
+    def _on_selection_preview_completed(
+        self, request_id: str, session_id: str, data: bytes
+    ) -> None:
+        self._pending_selection_preview_result = (request_id, session_id, data)
+
+    @Slot(str, str, str)
+    def _on_selection_preview_failed(
+        self, request_id: str, session_id: str, message: str
+    ) -> None:
+        if request_id == self._latest_selection_preview_request_id:
+            self._logger.error(
+                "사진 선택 미리보기 생성 실패: session=%s, reason=%s",
+                session_id,
+                message,
+            )
+
+    @Slot()
+    def _on_selection_preview_thread_finished(self) -> None:
+        self._selection_preview_thread = None
+        self._selection_preview_worker = None
+        self._active_selection_preview_request = None
+        result = self._pending_selection_preview_result
+        self._pending_selection_preview_result = None
+        if result is not None:
+            request_id, session_id, data = result
+            session_is_current = (
+                self._current_session is not None
+                and self._current_session.session_id == session_id
+            ) or (self._current_session is None and session_id == "__preview__")
+            if (
+                request_id == self._latest_selection_preview_request_id
+                and session_is_current
+            ):
+                pixmap = QPixmap()
+                if pixmap.loadFromData(data, "PNG"):
+                    self.photo_selection_page.set_preview(pixmap)
+        queued = self._queued_selection_preview_request
+        self._queued_selection_preview_request = None
+        if (
+            queued is not None
+            and queued[0] == self._latest_selection_preview_request_id
+        ):
+            self._start_selection_preview(queued)
 
     @Slot(object)
     def prepare_frame_design_previews(self, selected_paths: object) -> None:
@@ -733,10 +845,16 @@ class MainWindow(QMainWindow):
         self._pending_frame_previews = {}
         self._pending_frame_preview_error = ""
 
+        cached = self._frame_thumbnail_cache.get(self._selected_layout_id, {})
+        frame_ids = {str(frame["id"]) for frame in frames}
+        if frame_ids and set(cached) == frame_ids:
+            self._pending_frame_previews = dict(cached)
+            self._show_frame_design_previews()
+            return
+
         thread = QThread(self)
         worker = FramePreviewWorker(
             self._composer,
-            paths,
             self._selected_layout_id,
             frames,
         )
@@ -764,24 +882,24 @@ class MainWindow(QMainWindow):
     def _on_frame_preview_thread_finished(self) -> None:
         self._frame_preview_thread = None
         self._frame_preview_worker = None
+        self._show_frame_design_previews()
+
+    def _show_frame_design_previews(self) -> None:
         if not self._pending_frame_previews:
             self._logger.error(
                 "프레임 디자인 미리보기 실패: %s", self._pending_frame_preview_error
             )
             self.photo_selection_page.set_busy(False)
             return
+        self._frame_thumbnail_cache[self._selected_layout_id] = dict(
+            self._pending_frame_previews
+        )
         pixmaps: dict[str, QPixmap] = {}
-        large_pixmaps: dict[str, QPixmap] = {}
         for frame_id, data in self._pending_frame_previews.items():
-            full_preview = QPixmap()
-            full_preview.loadFromData(data, "PNG")
-            pixmaps[frame_id] = full_preview.scaled(
+            thumbnail = QPixmap()
+            thumbnail.loadFromData(data, "PNG")
+            pixmaps[frame_id] = thumbnail.scaled(
                 300, 450,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            large_pixmaps[frame_id] = full_preview.scaled(
-                420, 630,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
@@ -795,7 +913,7 @@ class MainWindow(QMainWindow):
             frames,
             pixmaps,
             str(frames[0]["id"]),
-            large_pixmaps,
+            None,
             self._selected_layout_id,
         )
         self._pending_frame_previews = {}
@@ -804,22 +922,97 @@ class MainWindow(QMainWindow):
 
     @Slot(str, str)
     def _update_filtered_frame_preview(self, frame_id: str, filter_id: str) -> None:
-        """Refresh only the selected large preview; frame thumbnails stay unfiltered."""
-        if not self._selected_photo_paths:
+        """Queue one selected large preview without blocking the GUI thread."""
+        session = self._current_session
+        if session is None or not self._selected_photo_paths:
             return
-        try:
-            preview = self._composer.render_preview(
-                self._selected_photo_paths,
-                self._selected_layout_id,
-                frame_id,
-                (self.config.output_width, self.config.output_height),
-                filter_id,
+        request = (session.session_id, frame_id, filter_id)
+        if self._large_preview_thread is not None:
+            self._queued_large_preview_request = (
+                None if request == self._active_large_preview_request else request
             )
-            try:
-                data = BytesIO()
-                preview.save(data, format="PNG")
+            return
+        self._start_large_frame_preview(request)
+
+    def _start_large_frame_preview(self, request: tuple[str, str, str]) -> None:
+        session_id, frame_id, filter_id = request
+        if (
+            self._current_session is None
+            or self._current_session.session_id != session_id
+            or not self._selected_photo_paths
+        ):
+            return
+        self._active_large_preview_request = request
+        self._pending_large_preview_result = None
+        thread = QThread(self)
+        worker = LargeFramePreviewWorker(
+            self._composer,
+            session_id,
+            self._selected_photo_paths,
+            self._selected_layout_id,
+            frame_id,
+            filter_id,
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_large_preview_completed)
+        worker.failed.connect(self._on_large_preview_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._on_large_preview_thread_finished)
+        thread.finished.connect(thread.deleteLater)
+        self._large_preview_thread = thread
+        self._large_preview_worker = worker
+        thread.start()
+
+    @Slot(str, str, str, bytes)
+    def _on_large_preview_completed(
+        self,
+        session_id: str,
+        frame_id: str,
+        filter_id: str,
+        data: bytes,
+    ) -> None:
+        self._pending_large_preview_result = (
+            session_id, frame_id, filter_id, data
+        )
+
+    @Slot(str, str, str, str)
+    def _on_large_preview_failed(
+        self,
+        session_id: str,
+        frame_id: str,
+        filter_id: str,
+        message: str,
+    ) -> None:
+        self._logger.error(
+            "큰 프레임 미리보기 생성 실패: session=%s, frame=%s, filter=%s, reason=%s",
+            session_id,
+            frame_id,
+            filter_id,
+            message,
+        )
+        if (
+            self._current_session is not None
+            and self._current_session.session_id == session_id
+        ):
+            self.frame_design_page.set_large_preview_failed(frame_id, filter_id)
+
+    @Slot()
+    def _on_large_preview_thread_finished(self) -> None:
+        self._large_preview_thread = None
+        self._large_preview_worker = None
+        self._active_large_preview_request = None
+        result = self._pending_large_preview_result
+        self._pending_large_preview_result = None
+        if result is not None:
+            session_id, frame_id, filter_id, data = result
+            if (
+                self._current_session is not None
+                and self._current_session.session_id == session_id
+            ):
                 full_preview = QPixmap()
-                full_preview.loadFromData(data.getvalue(), "PNG")
+                full_preview.loadFromData(data, "PNG")
                 self.frame_design_page.set_filtered_large_preview(
                     frame_id,
                     filter_id,
@@ -830,12 +1023,10 @@ class MainWindow(QMainWindow):
                         Qt.TransformationMode.SmoothTransformation,
                     ),
                 )
-            finally:
-                preview.close()
-        except Exception:
-            self._logger.exception(
-                "필터 미리보기 생성 실패: frame=%s, filter=%s", frame_id, filter_id
-            )
+        queued = self._queued_large_preview_request
+        self._queued_large_preview_request = None
+        if queued is not None:
+            self._start_large_frame_preview(queued)
 
     @Slot(str)
     def start_final_composition(self, frame_id: str) -> None:
@@ -974,6 +1165,11 @@ class MainWindow(QMainWindow):
             self._current_session.directory if self._current_session else "",
             self._current_result_path or "",
         )
+        if self._current_session is not None:
+            self._composer.end_preview_session(self._current_session.session_id)
+        self._latest_selection_preview_request_id = None
+        self._queued_selection_preview_request = None
+        self._pending_selection_preview_result = None
         self._current_result_path = None
         self._current_session = None
         self._selected_photo_paths = []
@@ -1195,6 +1391,11 @@ class MainWindow(QMainWindow):
         self._finish_thread_for_exit(self._print_thread, "인쇄")
         self._finish_thread_for_exit(self._compose_thread, "합성")
         self._finish_thread_for_exit(self._frame_preview_thread, "프레임 미리보기")
+        self._finish_thread_for_exit(self._large_preview_thread, "큰 프레임 미리보기")
+        self._finish_thread_for_exit(
+            self._selection_preview_thread, "사진 선택 미리보기"
+        )
+        self._composer.clear_preview_caches()
         self._finish_thread_for_exit(self._camera_thread, "카메라 연결 확인")
         self._stop_live_view()
         self._finish_thread_for_exit(self._live_view_thread, "Live View", 2500)
