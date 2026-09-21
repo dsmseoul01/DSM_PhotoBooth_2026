@@ -117,7 +117,7 @@ class FrameSelectionPage(QWidget):
             "vertical_strip": LayoutCard(
                 "vertical_strip",
                 "4-CUT",
-                "한 장(4x6 인화지)에 2줄로 인쇄 · 반으로 잘라 사용",
+                "한 장(4x6 인화지)에 2쌍으로 인쇄 • 반으로 잘라 사용",
             ),
         }
         for card in self.cards.values():

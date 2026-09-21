@@ -182,7 +182,7 @@ class FrameDesignPage(QWidget):
 
         filter_layout = QHBoxLayout()
         filter_layout.setSpacing(10)
-        filter_label = QLabel("사진 필터")
+        filter_label = QLabel("필터")
         filter_label.setObjectName("filterLabel")
         filter_layout.addWidget(filter_label)
         self.filter_buttons: dict[str, QPushButton] = {}

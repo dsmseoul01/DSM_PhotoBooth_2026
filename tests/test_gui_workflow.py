@@ -149,7 +149,7 @@ def test_full_gui_capture_and_mock_print_flow(
     ].thumbnail.pixmap.size() == QSize(600, 1800)
     assert (
         window.frame_selection_page.cards["vertical_strip"].description_label.text()
-        == "한 장(4x6 인화지)에 2줄로 인쇄 · 반으로 잘라 사용"
+        == "한 장(4x6 인화지)에 2쌍으로 인쇄 • 반으로 잘라 사용"
     )
     assert not window.frame_selection_page.cards["grid_2x2"].description_label.text()
 
@@ -527,6 +527,7 @@ def test_frame_design_filter_controls_request_only_filtered_large_preview() -> N
     )
     page.show()
     app.processEvents()
+    assert page.findChild(QLabel, "filterLabel").text() == "필터"
     assert page.selected_filter_id == "normal"
     assert all(button.isVisible() for button in page.filter_buttons.values())
     page.select_filter("bright")
