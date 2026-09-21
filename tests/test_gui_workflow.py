@@ -477,6 +477,32 @@ def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> Non
     page.close()
 
 
+@pytest.mark.parametrize("frame_count", [10, 11])
+def test_frame_grid_stays_centered_after_window_size_transitions(
+    frame_count: int,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    page = FrameDesignPage()
+    frames = [{"id": str(index)} for index in range(frame_count)]
+    previews = {str(index): QPixmap(300, 450) for index in range(frame_count)}
+    page.set_frames("테스트", frames, previews, "0")
+    page.show()
+
+    for width in (1600, 1920, 1600, 1920):
+        page.resize(width, 1080)
+        app.processEvents()
+        assert page._column_count == 5
+        first_row = [page.cards[str(index)] for index in range(5)]
+        grid_left = first_row[0].x()
+        grid_right = first_row[-1].geometry().right() + 1
+        assert abs(grid_left + grid_right - page.card_scroll.viewport().width()) <= 1
+        assert page.card_scroll.verticalScrollBar().maximum() == 0
+        if frame_count == 11:
+            assert page.cards["10"].x() == grid_left
+
+    page.close()
+
+
 def test_frame_design_large_preview_uses_separate_high_quality_cache() -> None:
     app = QApplication.instance() or QApplication([])
     page = FrameDesignPage()

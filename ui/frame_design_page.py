@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QKeyEvent, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -28,6 +28,15 @@ class FramePreviewLabel(QLabel):
 
 class FrameCardScrollArea(QScrollArea):
     resized = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.viewport() and event.type() == QEvent.Type.Resize:
+            self.resized.emit()
+        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -144,7 +153,7 @@ class FrameDesignPage(QWidget):
         self.card_layout.setContentsMargins(0, 0, 0, 0)
         self.card_layout.setHorizontalSpacing(12)
         self.card_layout.setVerticalSpacing(12)
-        self.card_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        self.card_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.card_scroll = FrameCardScrollArea()
         self.card_scroll.setObjectName("frameCardScroll")
         self.card_scroll.setWidgetResizable(True)
@@ -196,7 +205,7 @@ class FrameDesignPage(QWidget):
         action_panel.setMinimumWidth(500)
         action_panel.setMaximumWidth(1160)
         action_panel.setMinimumHeight(620)
-        action_panel.setMaximumHeight(810)
+        action_panel.setMaximumHeight(920)
         action_panel.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
         )
@@ -211,7 +220,7 @@ class FrameDesignPage(QWidget):
         body = QHBoxLayout()
         body.setSpacing(30)
         body.addLayout(preview_column, 35)
-        body.addWidget(action_panel, 65, Qt.AlignmentFlag.AlignVCenter)
+        body.addWidget(action_panel, 65)
         layout.addWidget(title)
         layout.addLayout(body, 1)
 
@@ -304,23 +313,30 @@ class FrameDesignPage(QWidget):
             return
         card = next(iter(self.cards.values()))
         spacing = self.card_layout.horizontalSpacing()
-        available_width = max(0, self.card_scroll.viewport().width() - 24)
+        viewport_width = self.card_scroll.viewport().width()
+        available_width = max(0, viewport_width - 24)
         columns = max(
             1,
             min(
+                5,
                 len(self.cards),
                 (available_width + spacing) // (card.width() + spacing),
             ),
         )
-        if columns == self._column_count:
-            return
-        while self.card_layout.count():
-            self.card_layout.takeAt(0)
-        for index, current_card in enumerate(self.cards.values()):
-            self.card_layout.addWidget(current_card, index // columns, index % columns)
-        self._column_count = columns
+        grid_width = columns * card.width() + (columns - 1) * spacing
+        left_margin = max(0, (viewport_width - grid_width) // 2)
+        right_margin = max(0, viewport_width - grid_width - left_margin)
+        if columns != self._column_count:
+            while self.card_layout.count():
+                self.card_layout.takeAt(0)
+            for index, current_card in enumerate(self.cards.values()):
+                self.card_layout.addWidget(current_card, index // columns, index % columns)
+            self._column_count = columns
+        margins = self.card_layout.contentsMargins()
+        if margins.left() != left_margin or margins.right() != right_margin:
+            self.card_layout.setContentsMargins(left_margin, 0, right_margin, 0)
         self.card_layout.invalidate()
-        self.card_host.adjustSize()
+        self.card_host.updateGeometry()
 
     def _refresh_large_preview(self) -> None:
         preview = self._large_preview_cache.get(
