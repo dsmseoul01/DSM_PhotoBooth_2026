@@ -11,6 +11,9 @@ from PIL import Image, ImageWin
 from printer.base import PrinterController, PrinterError
 
 
+SELPHY_CP1500_PRINT_SAFE_SCALE = 0.95
+
+
 @dataclass(frozen=True)
 class PrintPlacement:
     target: tuple[int, int, int, int]
@@ -39,6 +42,30 @@ def fit_image_to_rectangle(
 
 def image_is_landscape(image_size: tuple[int, int]) -> bool:
     return image_size[0] > image_size[1]
+
+
+def create_safe_print_canvas(image: Image.Image, scale: float) -> Image.Image:
+    """Return a same-sized white canvas with a centered, safely scaled image.
+
+    This is intentionally an in-memory print-only transform.  It never changes
+    the source result image used for sessions, QR downloads, or later reprints.
+    """
+    if not 0 < scale <= 1:
+        raise PrinterError("인쇄 안전영역 배율은 0보다 크고 1 이하여야 합니다.")
+    width, height = image.size
+    if width <= 0 or height <= 0:
+        raise PrinterError("인쇄 이미지 크기가 올바르지 않습니다.")
+
+    content_width = max(1, round(width * scale))
+    content_height = max(1, round(height * scale))
+    resized = image.resize((content_width, content_height), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (width, height), "white")
+    try:
+        offset = ((width - content_width) // 2, (height - content_height) // 2)
+        canvas.paste(resized, offset)
+    finally:
+        resized.close()
+    return canvas
 
 
 class WindowsPrinterController(PrinterController):
@@ -91,6 +118,10 @@ class WindowsPrinterController(PrinterController):
         except PrinterError:
             return False
 
+    def _uses_cp1500_safe_area(self) -> bool:
+        printer_name = self.printer_name or self.configured_name
+        return "selphy cp1500" in printer_name.casefold()
+
     def print_image(self, image_path: Path, copies: int = 1) -> None:
         if copies < 1:
             raise PrinterError("인쇄 매수는 1장 이상이어야 합니다.")
@@ -127,9 +158,19 @@ class WindowsPrinterController(PrinterController):
         assert self.printer_name is not None
         handle = win32print.OpenPrinter(self.printer_name)
         dc = None
+        image: Image.Image | None = None
         try:
             with Image.open(image_path) as source:
                 image = source.convert("RGB")
+                safe_scale = (
+                    SELPHY_CP1500_PRINT_SAFE_SCALE
+                    if self._uses_cp1500_safe_area()
+                    else 1.0
+                )
+                if safe_scale < 1:
+                    safe_image = create_safe_print_canvas(image, safe_scale)
+                    image.close()
+                    image = safe_image
                 printer_info = win32print.GetPrinter(handle, 2)
                 devmode = printer_info["pDevMode"]
                 if devmode is None:
@@ -204,6 +245,11 @@ class WindowsPrinterController(PrinterController):
                     dest[3] - dest[1], dest[0], dest[1],
                     dest[2] - dest[0], dest[3] - dest[1],
                 )
+                self._logger.info(
+                    "Windows print safe area: enabled=%s, scale=%.4f, "
+                    "print_canvas_px=%sx%s",
+                    safe_scale < 1, safe_scale, image.width, image.height,
+                )
                 if (caps["HORZRES"] < caps["PHYSICALWIDTH"]
                         or caps["VERTRES"] < caps["PHYSICALHEIGHT"]):
                     self._logger.warning(
@@ -219,6 +265,8 @@ class WindowsPrinterController(PrinterController):
                     dc.EndPage()
                 dc.EndDoc()
         finally:
+            if image is not None:
+                image.close()
             if dc is not None:
                 dc.DeleteDC()
             win32print.ClosePrinter(handle)
