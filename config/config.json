@@ -14,7 +14,7 @@
   "session_directory": "sessions",
   "logs_directory": "logs",
   "frame_path": "assets/frame.png",
-  "camera_mode": "mock",
+  "camera_mode": "real",
   "digicamcontrol_path": "C:/Program Files (x86)/digiCamControl/CameraControlRemoteCmd.exe",
   "digicamcontrol_serial": "",
   "camera_command_timeout_seconds": 20,
@@ -26,7 +26,7 @@
   "camera_transfer_mode": "pc_only",
   "live_view_enabled": true,
   "live_view_mirror": true,
-  "printer_mode": "mock",
+  "printer_mode": "real",
   "printer_name": "Canon SELPHY CP1500",
   "mock_capture_delay_ms": 150,
   "mock_print_delay_ms": 700,
@@ -50,7 +50,7 @@
         [60, 840, 520, 720],
         [620, 840, 520, 720]
       ],
-      "default_frame_id": "basic_1",
+      "default_frame_id": "01_black",
       "frames": [
         {
           "id": "basic_1",
@@ -82,7 +82,7 @@
         [50, 820, 500, 350],
         [50, 1200, 500, 350]
       ],
-      "default_frame_id": "basic_1",
+      "default_frame_id": "01_black",
       "frames": [
         {
           "id": "basic_1",

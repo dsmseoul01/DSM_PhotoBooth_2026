@@ -49,6 +49,8 @@ def test_default_project_config_loads() -> None:
         assert len(names) >= 4
         assert names == sorted(names, key=str.casefold)
         assert all(frame["path"].is_file() for frame in frames)
+        assert config.default_frame_id_for(layout_id) == "01_black"
+    assert not any("기본 프레임을 찾지 못해" in warning for warning in config.frame_scan_warnings)
 
 
 def test_legacy_countdown_camera_and_layout_keys_still_load(tmp_path: Path) -> None:
