@@ -98,12 +98,10 @@ def test_frames_follow_numbered_filenames_even_when_config_order_differs(
     configured = [
         {
             "id": "configured_pink",
-            "display_name": "핑크",
             "path": frame_directory / "11_pink.png",
         },
         {
             "id": "configured_shepherd",
-            "display_name": "양과 목자",
             "path": frame_directory / "01_shepherd.png",
         },
     ]
@@ -117,5 +115,5 @@ def test_frames_follow_numbered_filenames_even_when_config_order_differs(
         "01_shepherd.png", "02_cream.png", "10_gray.png", "11_pink.png"
     ]
     assert frames[0]["id"] == "configured_shepherd"
-    assert frames[0]["display_name"] == "양과 목자"
+    assert "display_name" not in frames[0]
     assert frames[-1]["id"] == "configured_pink"

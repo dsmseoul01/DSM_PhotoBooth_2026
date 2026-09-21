@@ -16,7 +16,7 @@ def discover_frames(
     photo_slots: list[list[int]],
     copy_offsets: list[list[int]],
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Return valid PNG frames in filename order, preserving configured names."""
+    """Return valid PNG frames in filename order, preserving configured IDs."""
     warnings: list[str] = []
     if not directory.is_dir():
         return [], [f"프레임 폴더가 없습니다: {directory}"]
@@ -55,9 +55,6 @@ def discover_frames(
         frames.append(
             {
                 "id": frame_id,
-                "display_name": str(
-                    configured.get("display_name", path.stem.replace("_", " "))
-                ),
                 "path": path.resolve(),
             }
         )

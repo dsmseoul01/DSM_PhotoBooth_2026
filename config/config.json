@@ -34,7 +34,6 @@
   "kiosk_fullscreen": false,
   "admin_pin": "1234",
   "operator_settings_path": "config/operator_settings.json",
-  "contact_database_path": "data/contact_requests.sqlite3",
   "qr_upload_enabled": true,
   "qr_upload_endpoint": "https://cnrcdsrjinygmssylotg.supabase.co/functions/v1/photo-upload",
   "default_layout_id": "grid_2x2",
@@ -55,22 +54,18 @@
       "frames": [
         {
           "id": "basic_1",
-          "display_name": "블랙",
           "path": "assets/frames/grid_2x2/basic_1.png"
         },
         {
           "id": "basic_2",
-          "display_name": "화이트",
           "path": "assets/frames/grid_2x2/basic_2.png"
         },
         {
           "id": "retreat",
-          "display_name": "컴앤시 고앤쇼",
           "path": "assets/frames/grid_2x2/retreat.png"
         },
         {
           "id": "shepherd",
-          "display_name": "양과 목자",
           "path": "assets/frames/grid_2x2/shepherd.png"
         }
       ]
@@ -91,22 +86,18 @@
       "frames": [
         {
           "id": "basic_1",
-          "display_name": "블랙",
           "path": "assets/frames/vertical_strip/basic_1.png"
         },
         {
           "id": "basic_2",
-          "display_name": "화이트",
           "path": "assets/frames/vertical_strip/basic_2.png"
         },
         {
           "id": "retreat",
-          "display_name": "컴앤시 고앤쇼",
           "path": "assets/frames/vertical_strip/retreat.png"
         },
         {
           "id": "shepherd",
-          "display_name": "양과 목자",
           "path": "assets/frames/vertical_strip/shepherd.png"
         }
       ]

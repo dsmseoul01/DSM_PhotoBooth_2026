@@ -16,8 +16,6 @@ from ui.check_box import KioskCheckBox
 class AdminPage(QWidget):
     save_requested = Signal(int, int, int, int, bool, bool)
     cancel_requested = Signal()
-    export_contacts_requested = Signal()
-    open_data_folder_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -64,35 +62,6 @@ class AdminPage(QWidget):
             self.fullscreen_checkbox,
         )
 
-        contact_panel = QWidget()
-        contact_panel.setObjectName("contactStatsPanel")
-        contact_layout = QVBoxLayout(contact_panel)
-        contact_layout.setContentsMargins(30, 34, 30, 34)
-        contact_layout.setSpacing(18)
-        contact_title = QLabel("연락처 수집")
-        contact_title.setObjectName("contactStatsHeading")
-        self.contact_count_label = QLabel("수집된 연락처 0건")
-        self.contact_count_label.setObjectName("contactStat")
-        self.contact_session_count_label = QLabel("전달 신청 세션 0건")
-        self.contact_session_count_label.setObjectName("contactStat")
-        export_button = QPushButton("CSV로 내보내기")
-        export_button.setObjectName("secondary")
-        export_button.clicked.connect(self.export_contacts_requested)
-        open_folder_button = QPushButton("데이터 폴더 열기")
-        open_folder_button.setObjectName("secondary")
-        open_folder_button.clicked.connect(self.open_data_folder_requested)
-        contact_layout.addWidget(contact_title)
-        contact_layout.addWidget(self.contact_count_label)
-        contact_layout.addWidget(self.contact_session_count_label)
-        contact_layout.addStretch(1)
-        contact_layout.addWidget(export_button)
-        contact_layout.addWidget(open_folder_button)
-
-        content = QHBoxLayout()
-        content.setSpacing(20)
-        content.addWidget(panel, 3)
-        content.addWidget(contact_panel, 2)
-
         note = QLabel("촬영 후 항상 최종 사진 4장과 배치 순서를 선택합니다.")
         note.setObjectName("settingsNote")
         note.setWordWrap(True)
@@ -112,7 +81,7 @@ class AdminPage(QWidget):
 
         outer.addWidget(title)
         outer.addWidget(subtitle)
-        outer.addLayout(content, 1)
+        outer.addWidget(panel, 1)
         outer.addWidget(note)
         outer.addWidget(self.error_label)
         outer.addLayout(buttons)
@@ -148,12 +117,6 @@ class AdminPage(QWidget):
         self.save_button.setEnabled(enabled)
         if not enabled:
             self.show_error("작업 중에는 설정을 변경할 수 없습니다.")
-
-    def set_contact_stats(self, contact_count: int, session_count: int) -> None:
-        self.contact_count_label.setText(f"수집된 연락처 {contact_count}건")
-        self.contact_session_count_label.setText(
-            f"전달 신청 세션 {session_count}건"
-        )
 
     def show_error(self, message: str) -> None:
         self.error_label.setText(message)

@@ -274,10 +274,6 @@ class PhotoComposer:
         _, layout = self._layout(layout_id)
         return str(layout.get("display_name", layout_id))
 
-    def frame_display_name(self, layout_id: str, frame_id: str) -> str:
-        frame = self._frame_definition(self._layout(layout_id)[1], frame_id)
-        return str(frame.get("display_name", frame_id)) if frame else frame_id
-
     def default_frame_id(self, layout_id: str) -> str:
         _, layout = self._layout(layout_id)
         return str(layout.get("default_frame_id", ""))

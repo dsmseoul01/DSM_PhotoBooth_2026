@@ -44,7 +44,6 @@ def make_window(tmp_path, *, enabled=True):
         qr_upload_endpoint="https://example.invalid/photo-upload",
         session_directory=tmp_path / "sessions",
         operator_settings_path=tmp_path / "operator.json",
-        contact_database_path=tmp_path / "contacts.sqlite3",
     )
     return MainWindow(config)
 

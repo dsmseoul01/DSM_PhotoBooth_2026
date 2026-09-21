@@ -250,7 +250,7 @@ class FrameDesignPage(QWidget):
             frame_id = str(frame["id"])
             card = FrameDesignCard(
                 frame_id,
-                str(frame.get("display_name", frame_id)),
+                frame_id,
                 previews.get(frame_id, QPixmap()),
             )
             card.clicked.connect(self.select_frame)

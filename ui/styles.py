@@ -81,11 +81,6 @@ QPushButton:pressed { background: #d4d4d4; }
 QPushButton:disabled { background: #3a3a3a; color: #858585; }
 QPushButton#secondary { background: #303030; color: #eeeeee; }
 QPushButton#secondary:hover { background: #3a3a3a; }
-QPushButton#secondary[contactAddButton="true"] {
-    min-height: 56px;
-    max-height: 58px;
-    font-size: 22px;
-}
 QPushButton#compactSecondary {
     min-width: 210px;
     max-width: 260px;
@@ -217,13 +212,6 @@ QWidget#settingsPanel {
     border: 1px solid #3a3a3a;
     border-radius: 18px;
 }
-QWidget#contactStatsPanel {
-    background: #222222;
-    border: 1px solid #3a3a3a;
-    border-radius: 18px;
-}
-QLabel#contactStatsHeading { font-size: 25px; font-weight: 800; color: #ffffff; }
-QLabel#contactStat { font-size: 20px; color: #d0d0d0; }
 QWidget#settingsPanel QLabel { font-size: 20px; color: #d7d7d7; }
 QCheckBox#operatorCheckBox {
     min-height: 48px;
@@ -306,45 +294,6 @@ QLabel#copyCount { min-width: 68px; color: #ffffff; font-size: 36px; font-weight
   QLabel#qrTitle { color: #f2f2f2; font-size: 18px; font-weight: 700; }
   QLabel#qrImage { background: #ffffff; border: 6px solid #ffffff; border-radius: 6px; }
   QLabel#qrGuide { color: #bdbdbd; font-size: 14px; }
-QLabel#contactTitle { font-size: 28px; font-weight: 800; }
-QLineEdit#contactInput {
-    min-height: 58px;
-    padding: 0 16px;
-    border: 2px solid #444444;
-    border-radius: 12px;
-    background: #222222;
-    color: #ffffff;
-    font-size: 22px;
-}
-QLineEdit#contactInput:focus { border-color: #ffffff; }
-QLineEdit#contactInput[contactActive="true"] {
-    background: #292929;
-    border-color: #ffffff;
-}
-QPushButton#contactDeleteButton {
-    min-width: 82px;
-    min-height: 58px;
-    padding: 0 14px;
-    border-radius: 12px;
-    background: #303030;
-    color: #eeeeee;
-    font-size: 18px;
-}
-QPushButton#keypadButton, QPushButton#keypadActionButton {
-    min-width: 88px;
-    min-height: 68px;
-    padding: 0;
-    border-radius: 12px;
-    background: #303030;
-    color: #ffffff;
-    font-size: 28px;
-    font-weight: 800;
-}
-QPushButton#keypadButton:hover, QPushButton#keypadActionButton:hover {
-    background: #3b3b3b;
-}
-QPushButton#keypadActionButton { font-size: 21px; color: #dddddd; }
-QCheckBox#contactConsent { spacing: 18px; font-size: 18px; color: #e2e2e2; }
 QPushButton#copyButton {
     min-width: 78px;
     max-width: 78px;

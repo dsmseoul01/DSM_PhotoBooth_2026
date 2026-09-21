@@ -74,7 +74,6 @@ def fast_config(tmp_path: Path):
         session_directory=tmp_path / "sessions",
         mock_source_directory=tmp_path / "empty_sources",
         operator_settings_path=tmp_path / "operator_settings.json",
-        contact_database_path=tmp_path / "contact_requests.sqlite3",
     )
 
 
@@ -270,23 +269,14 @@ def test_user_message_box_uses_shared_touch_friendly_style() -> None:
     app.processEvents()
 
 
-def test_admin_contact_stats_and_result_action_hierarchy(tmp_path: Path) -> None:
+def test_result_action_hierarchy(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow(fast_config(tmp_path))
-    result_path = tmp_path / "sessions" / "session-1" / "result.jpg"
-    result_path.parent.mkdir(parents=True)
-    result_path.write_bytes(b"result")
-    assert window._contact_repository is not None
-    window._contact_repository.save_request(
-        "session-1",
-        result_path,
-        ["010-1111-2222", "010-3333-4444"],
-    )
-
     assert window.open_admin_with_pin(window.config.admin_pin)
-    assert window.admin_page.contact_count_label.text() == "수집된 연락처 2건"
-    assert window.admin_page.contact_session_count_label.text() == (
-        "전달 신청 세션 1건"
+    assert not list(tmp_path.rglob("*.sqlite3"))
+    assert not any(
+        label.text() == "연락처 수집"
+        for label in window.admin_page.findChildren(QLabel)
     )
     assert window.result_page.receive_button.text() == "사진 QR로 받기"
     assert window.result_page.receive_button.objectName() == "compactSecondary"
@@ -432,7 +422,7 @@ def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> Non
     app = QApplication.instance() or QApplication([])
     page = FrameDesignPage()
     frames = [
-        {"id": f"frame_{index}", "display_name": f"프레임 {index}"}
+        {"id": f"frame_{index}"}
         for index in range(11)
     ]
     previews: dict[str, QPixmap] = {}
@@ -511,7 +501,7 @@ def test_frame_design_large_preview_uses_separate_high_quality_cache() -> None:
     large = QPixmap(420, 630)
     large.fill(QColor("#0000ff"))
     page.set_frames(
-        "2×2", [{"id": "one", "display_name": "하나"}],
+        "2×2", [{"id": "one"}],
         {"one": thumbnail}, "one", {"one": large}, "grid_2x2",
     )
     page.resize(1920, 1080)
@@ -532,7 +522,7 @@ def test_frame_design_filter_controls_request_only_filtered_large_preview() -> N
         lambda frame_id, filter_id: requested.append((frame_id, filter_id))
     )
     page.set_frames(
-        "2×2", [{"id": "one", "display_name": "하나"}],
+        "2×2", [{"id": "one"}],
         {"one": preview}, "one", layout_id="grid_2x2",
     )
     page.show()
@@ -558,7 +548,7 @@ def test_cut_guide_appears_only_for_vertical_strip_on_all_three_pages() -> None:
     offsets = [[0, 0], [600, 0]]
     photo_page.set_preview_layout(slots, offsets, (1200, 1800), "vertical_strip")
     frame_page.set_frames(
-        "세로 4컷", [{"id": "one", "display_name": "하나"}],
+        "세로 4컷", [{"id": "one"}],
         {"one": thumbnail}, "one", layout_id="vertical_strip",
     )
     for page in (photo_page, frame_page, result_page):
@@ -577,7 +567,7 @@ def test_cut_guide_appears_only_for_vertical_strip_on_all_three_pages() -> None:
     assert max(guide_y) - min(guide_y) <= 2
     photo_page.set_preview_layout(slots, [[0, 0]], (1200, 1800), "grid_2x2")
     frame_page.set_frames(
-        "2×2", [{"id": "one", "display_name": "하나"}],
+        "2×2", [{"id": "one"}],
         {"one": thumbnail}, "one", layout_id="grid_2x2",
     )
     result_page.cut_guide_label.hide()
@@ -870,14 +860,12 @@ def test_admin_checkboxes_share_high_contrast_checkmark_widget(
     tmp_path: Path,
 ) -> None:
     from ui.check_box import KioskCheckBox
-    from ui.contact_dialog import ConsentCheckBox
 
     app = QApplication.instance() or QApplication([])
     window = MainWindow(fast_config(tmp_path))
 
     assert isinstance(window.admin_page.hide_cursor_checkbox, KioskCheckBox)
     assert isinstance(window.admin_page.fullscreen_checkbox, KioskCheckBox)
-    assert isinstance(ConsentCheckBox("동의"), KioskCheckBox)
     window.admin_page.hide_cursor_checkbox.click()
     window.admin_page.fullscreen_checkbox.click()
     app.processEvents()

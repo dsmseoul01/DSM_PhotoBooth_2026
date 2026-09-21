@@ -35,7 +35,6 @@ class AppConfig:
     kiosk_fullscreen: bool
     admin_pin: str
     operator_settings_path: Path
-    contact_database_path: Path
     default_layout_id: str
     layouts: dict[str, dict[str, Any]]
     frame_scan_warnings: tuple[str, ...]
@@ -184,7 +183,7 @@ def load_config(
                 raise ValueError(f"{layout_id}의 frame id가 없거나 중복되었습니다.")
             frame_ids.add(frame_id)
             frame["id"] = frame_id
-            frame["display_name"] = str(frame.get("display_name", frame_id))
+            frame.pop("display_name", None)
             frame["path"] = _resolve(root, str(frame.get("path", "")))
             normalized_frames.append(frame)
         frame_directory = _resolve(
@@ -255,9 +254,6 @@ def load_config(
         kiosk_fullscreen=effective_settings.fullscreen_mode,
         admin_pin=str(data.get("admin_pin", "1234")),
         operator_settings_path=operator_settings_path,
-        contact_database_path=_resolve(
-            root, data.get("contact_database_path", "data/contact_requests.sqlite3")
-        ),
         default_layout_id=default_layout_id,
         layouts=layouts,
         frame_scan_warnings=tuple(frame_scan_warnings),

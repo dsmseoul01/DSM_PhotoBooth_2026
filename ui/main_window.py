@@ -4,15 +4,13 @@ import logging
 import os
 import time
 from dataclasses import replace
-from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Qt, QUrl, Slot
+from PySide6.QtCore import QThread, Qt, Slot
 from PySide6.QtGui import (
     QCloseEvent,
     QCursor,
-    QDesktopServices,
     QKeyEvent,
     QKeySequence,
     QPixmap,
@@ -20,7 +18,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
-    QFileDialog,
     QInputDialog,
     QLineEdit,
     QMainWindow,
@@ -32,7 +29,6 @@ from PySide6.QtWidgets import (
 from camera.base import CameraController, CameraState
 from camera.factory import create_camera
 from core.config import AppConfig
-from core.contact_repository import SQLiteContactRepository
 from core.photo_uploader import HttpPhotoUploader
 from core.operator_settings import OperatorSettings, OperatorSettingsStore
 from core.session import PhotoSession, SessionManager
@@ -103,13 +99,6 @@ class MainWindow(QMainWindow):
         self._selected_frame_id = ""
         self._session_manager = SessionManager(config.session_directory)
         self._settings_store = OperatorSettingsStore(config.operator_settings_path)
-        try:
-            self._contact_repository: SQLiteContactRepository | None = (
-                SQLiteContactRepository(config.contact_database_path)
-            )
-        except Exception:
-            self._contact_repository = None
-            self._logger.exception("연락처 저장소 초기화 실패")
         self._camera = self._make_camera()
         self._printer = self._make_printer()
         self._composer = PhotoComposer(
@@ -167,8 +156,6 @@ class MainWindow(QMainWindow):
         self.waiting_page.camera_refresh_button.setVisible(not config.mock_camera)
         self.admin_page.cancel_requested.connect(self._close_admin)
         self.admin_page.save_requested.connect(self._save_operator_settings)
-        self.admin_page.export_contacts_requested.connect(self.export_contacts_csv)
-        self.admin_page.open_data_folder_requested.connect(self.open_data_folder)
         self.frame_selection_page.back_requested.connect(self.show_waiting)
         self.frame_selection_page.capture_requested.connect(
             self.start_capture
@@ -373,7 +360,6 @@ class MainWindow(QMainWindow):
             self.config.kiosk_fullscreen,
         )
         self.admin_page.set_editing_enabled(not self._is_busy())
-        self._refresh_contact_stats()
         self.stack.setCurrentWidget(self.admin_page)
         self._admin_escape_shortcut.setEnabled(True)
         return True
@@ -461,70 +447,6 @@ class MainWindow(QMainWindow):
         self.admin_page.fullscreen_checkbox.setChecked(fullscreen_mode)
         self._logger.info("전체화면 설정 변경: enabled=%s", fullscreen_mode)
         self._apply_fullscreen_mode(fullscreen_mode)
-
-    def _refresh_contact_stats(self) -> None:
-        if self._contact_repository is None:
-            self.admin_page.set_contact_stats(0, 0)
-            return
-        try:
-            stats = self._contact_repository.get_stats()
-            self.admin_page.set_contact_stats(
-                stats.contact_count, stats.session_count
-            )
-        except Exception:
-            self._logger.exception("연락처 수집 현황 조회 실패")
-            self.admin_page.set_contact_stats(0, 0)
-
-    @Slot()
-    def export_contacts_csv(self) -> None:
-        if self._contact_repository is None:
-            QMessageBox.warning(
-                self, "CSV 내보내기", "연락처 저장소를 사용할 수 없습니다."
-            )
-            return
-        default_name = datetime.now().strftime(
-            "contact_requests_%Y-%m-%d_%H%M.csv"
-        )
-        default_path = self.config.contact_database_path.parent / default_name
-        selected_path, _ = QFileDialog.getSaveFileName(
-            self,
-            "연락처 CSV 저장",
-            str(default_path),
-            "CSV 파일 (*.csv)",
-        )
-        if not selected_path:
-            return
-        output_path = Path(selected_path)
-        if output_path.suffix.lower() != ".csv":
-            output_path = output_path.with_suffix(".csv")
-        try:
-            row_count = self._contact_repository.export_csv(output_path)
-            QMessageBox.information(
-                self,
-                "내보내기 완료",
-                f"연락처 {row_count}건을 CSV로 저장했습니다.",
-            )
-        except Exception:
-            self._logger.exception("연락처 CSV 내보내기 실패")
-            QMessageBox.warning(
-                self, "내보내기 실패", "CSV 파일을 저장하지 못했습니다."
-            )
-
-    @Slot()
-    def open_data_folder(self) -> None:
-        try:
-            data_directory = self.config.contact_database_path.parent
-            data_directory.mkdir(parents=True, exist_ok=True)
-            opened = QDesktopServices.openUrl(
-                QUrl.fromLocalFile(str(data_directory.resolve()))
-            )
-            if not opened:
-                raise RuntimeError("운영체제가 폴더 열기 요청을 처리하지 못했습니다.")
-        except Exception:
-            self._logger.exception("데이터 폴더 열기 실패")
-            QMessageBox.warning(
-                self, "폴더 열기 실패", "데이터 폴더를 열지 못했습니다."
-            )
 
     @Slot(int, int, int, int, bool, bool)
     def _save_operator_settings(
@@ -978,13 +900,10 @@ class MainWindow(QMainWindow):
     def _show_result(self, result_path: Path) -> None:
         self._current_result_path = result_path
         layout_name = self._composer.layout_display_name(self._selected_layout_id)
-        frame_name = self._composer.frame_display_name(
-            self._selected_layout_id, self._selected_frame_id
-        )
         self.result_page.set_max_print_copies(self.config.max_print_copies)
         self.result_page.set_result(
             self._current_result_path,
-            f"{layout_name} · {frame_name}",
+            layout_name,
             self._selected_layout_id,
         )
         self._show_user_page(self.result_page)
