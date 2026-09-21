@@ -14,7 +14,7 @@
   "session_directory": "sessions",
   "logs_directory": "logs",
   "frame_path": "assets/frame.png",
-  "camera_mode": "real",
+  "camera_mode": "mock",
   "digicamcontrol_path": "C:/Program Files (x86)/digiCamControl/CameraControlRemoteCmd.exe",
   "digicamcontrol_serial": "",
   "camera_command_timeout_seconds": 20,

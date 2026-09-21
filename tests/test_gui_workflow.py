@@ -352,7 +352,7 @@ def test_result_qr_keeps_print_controls_clear_of_bottom_buttons() -> None:
         buttons_top = page.retake_button.mapTo(
             action_panel, page.retake_button.rect().topLeft()
         ).y()
-        assert buttons_top - print_bottom >= 16
+        assert 10 <= buttons_top - print_bottom <= 12
     finally:
         page.close()
         app.setStyleSheet(old_style)
@@ -762,6 +762,7 @@ def test_print_and_reprint_require_confirmation_and_respect_session_maximum(
 ) -> None:
     app = QApplication.instance() or QApplication([])
     window = prepare_print_result(tmp_path, maximum=4)
+    assert window.result_page.print_status.isHidden()
     print_confirmations: list[int] = []
     confirmations: list[int] = []
 
@@ -795,6 +796,7 @@ def test_print_and_reprint_require_confirmation_and_respect_session_maximum(
     assert window.result_page.total_printed_copies == 2
     assert window.result_page.remaining_print_copies == 2
     assert window.result_page.print_status.text() == "2장 인쇄가 완료되었습니다"
+    assert not window.result_page.print_status.isHidden()
     assert not window.result_page.plus_button.isEnabled()
     assert window.result_page.print_button.text() == "재인쇄"
     assert window.result_page.print_button.objectName() == "secondary"

@@ -77,6 +77,7 @@ class ResultPage(QWidget):
         self.print_status = QLabel()
         self.print_status.setObjectName("printStatus")
         self.print_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.print_status.hide()
         self.delivery_status = QLabel()
         self.delivery_status.setObjectName("deliveryStatus")
         self.delivery_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -100,7 +101,7 @@ class ResultPage(QWidget):
         qr_guide.setWordWrap(True)
         qr_layout.addWidget(qr_title)
         qr_layout.addWidget(self.qr_image, 0, Qt.AlignmentFlag.AlignCenter)
-        qr_layout.addSpacing(8)
+        qr_layout.addSpacing(12)
         qr_layout.addWidget(qr_guide)
         self.qr_panel.hide()
 
@@ -135,7 +136,7 @@ class ResultPage(QWidget):
         print_panel = QFrame()
         print_panel.setObjectName("resultPrintPanel")
         print_layout = QVBoxLayout(print_panel)
-        print_layout.setContentsMargins(28, 24, 28, 22)
+        print_layout.setContentsMargins(28, 24, 28, 30)
         print_layout.setSpacing(14)
         print_layout.addWidget(copy_title)
         print_layout.addLayout(copy_controls)
@@ -170,7 +171,7 @@ class ResultPage(QWidget):
         action_layout.addWidget(self.qr_panel)
         action_layout.addSpacing(48)
         action_layout.addWidget(print_panel)
-        action_layout.addSpacing(20)
+        action_layout.addSpacing(11)
         action_layout.addStretch(1)
         action_layout.addLayout(buttons)
 
@@ -191,6 +192,7 @@ class ResultPage(QWidget):
         self.cut_guide_label.hide()
         self.status_label.setText("사진이 안전하게 저장되었습니다")
         self.print_status.clear()
+        self.print_status.hide()
         self.delivery_status.clear()
         self.reset_qr()
         self.selected_print_copies = 1
@@ -207,6 +209,7 @@ class ResultPage(QWidget):
         self.status_label.setText("사진이 안전하게 저장되었습니다")
         self.cut_guide_label.setVisible(layout_id == "vertical_strip")
         self.print_status.clear()
+        self.print_status.hide()
         self.delivery_status.clear()
         self.reset_qr()
         self.selected_print_copies = 1
@@ -269,12 +272,14 @@ class ResultPage(QWidget):
         self.set_actions_enabled(False)
         action = "재인쇄" if self.is_reprint else "인쇄"
         self.print_status.setText(f"{self.selected_print_copies}장 {action} 중…")
+        self.print_status.show()
 
     def finish_print(self, mock: bool, copies: int) -> None:
         was_reprint = self.is_reprint
         self.total_printed_copies += copies
         action = "재인쇄" if was_reprint else "인쇄"
         self.print_status.setText(f"{copies}장 {action}가 완료되었습니다")
+        self.print_status.show()
         self._set_print_button_mode(True)
         self.selected_print_copies = min(
             self.selected_print_copies, max(1, self.remaining_print_copies)
@@ -283,6 +288,7 @@ class ResultPage(QWidget):
 
     def fail_print(self, message: str) -> None:
         self.print_status.setText(message)
+        self.print_status.show()
         self.set_actions_enabled(True)
 
     def reset_qr(self) -> None:
