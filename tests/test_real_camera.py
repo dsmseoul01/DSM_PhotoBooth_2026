@@ -45,6 +45,8 @@ class FakeRemote:
         if command.startswith("set transfer ") and not self.keep_transfer_setting:
             transfer = command.removeprefix("set transfer ").replace("_", " ")
             self.responses["get transfer"] = transfer
+        if command.startswith("set camera "):
+            self.responses["get camera"] = command.removeprefix("set camera ")
         if command.startswith(("capture ", "capturenoaf ")):
             path = Path(command.split(" ", 1)[1])
             self.downloads.append(path)
@@ -183,6 +185,55 @@ def test_disconnect_and_multiple_cameras(remote):
     assert "set camera 12345" in fake.commands
     camera.disconnect()
     assert not camera.is_connected()
+
+
+def test_connect_ignores_wpd_webcam_and_directshow_entries(remote):
+    camera, fake = remote
+    fake.responses["list cameras"] = [
+        "12345",
+        "5&4c2a947&0&1",
+        "@device:sw:{VIDEO-INPUT}",
+        "@device:pnp:\\\\?\\usb#vid_30c9&pid_0084&mi_00",
+    ]
+    fake.responses["get camera"] = "12345"
+
+    camera.connect()
+
+    assert camera.is_connected()
+    assert camera.connected_serial == "12345"
+    assert camera.model_name == "Canon EOS 80D"
+    assert not any(command.startswith("set camera ") for command in fake.commands)
+
+
+def test_connect_rejects_camera_list_without_eos_sdk_serial(remote):
+    camera, fake = remote
+    fake.responses["list cameras"] = [
+        "5&4c2a947&0&1",
+        "@device:sw:{VIDEO-INPUT}",
+        "@device:pnp:\\\\?\\usb#vid_30c9&pid_0084&mi_00",
+    ]
+    fake.responses["get camera"] = "@device:sw:{VIDEO-INPUT}"
+
+    with pytest.raises(CameraError, match="Canon EOS"):
+        camera.connect()
+    assert not camera.is_connected()
+
+
+def test_explicit_serial_still_selects_requested_eos_among_extra_devices(remote):
+    camera, fake = remote
+    fake.responses["list cameras"] = [
+        "12345",
+        "67890",
+        "5&4c2a947&0&1",
+        "@device:pnp:\\\\?\\usb#vid_30c9&pid_0084&mi_00",
+    ]
+    fake.responses["get camera"] = "67890"
+    camera.serial = "12345"
+
+    camera.connect()
+
+    assert camera.connected_serial == "12345"
+    assert "set camera 12345" in fake.commands
 
 
 def test_preflight_before_shutter_enforces_pc_download_and_jpeg(remote):

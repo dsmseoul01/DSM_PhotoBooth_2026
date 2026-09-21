@@ -287,12 +287,27 @@ class DigiCamControlCameraController(CameraController):
                     "digicamcontrol_serial을 확인해 주세요."
                 )
             self._command(f"set camera {self.serial}")
-        elif len(cameras) != 1:
-            raise CameraError(
-                "여러 카메라가 연결되어 있습니다. EOS 80D만 연결하거나 "
-                "digicamcontrol_serial을 지정해 주세요."
-            )
-        selected = str(self._command("get camera"))
+            selected = str(self._command("get camera"))
+        else:
+            eos_serials = [value for value in cameras if value.isdigit()]
+            if not eos_serials:
+                raise TransientCameraError(
+                    "연결된 Canon EOS 카메라가 없습니다. " + CONNECTION_HELP
+                )
+            if len(eos_serials) != 1:
+                raise CameraError(
+                    "여러 카메라가 연결되어 있습니다. Canon EOS는 한 대만 연결하거나 "
+                    "digicamcontrol_serial을 지정해 주세요."
+                )
+            eos_serial = eos_serials[0]
+            selected = str(self._command("get camera"))
+            if selected != eos_serial:
+                self._command(f"set camera {eos_serial}")
+                selected = str(self._command("get camera"))
+            if selected != eos_serial:
+                raise TransientCameraError(
+                    "digiCamControl에서 Canon EOS 카메라를 선택해 주세요."
+                )
         if selected not in cameras or (self.serial and selected != self.serial):
             raise TransientCameraError(
                 "digiCamControl에서 사용할 카메라를 선택해 주세요."
