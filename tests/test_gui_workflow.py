@@ -445,6 +445,58 @@ def test_photo_cards_fit_without_scrolling_at_kiosk_size(
         app.setStyleSheet(old_style)
 
 
+def test_grid_photo_panel_uses_extra_height_without_changing_vertical_layout(
+    tmp_path: Path,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    paths = []
+    for index in range(6):
+        path = tmp_path / f"photo_{index}.jpg"
+        Image.new("RGB", (900, 600), (30 * index, 80, 120)).save(path)
+        paths.append(path)
+    pages = [PhotoSelectionPage() for _ in range(3)]
+    normal, grid, vertical = pages
+    try:
+        for page in pages:
+            page.resize(1920, 1080)
+        normal.set_photos(paths)
+        grid.set_preview_layout(
+            [[55, 80, 520, 720]], [[0, 0]], (1200, 1800), "grid_2x2"
+        )
+        grid.set_photos(paths)
+        vertical.set_preview_layout(
+            [[50, 60, 500, 350]], [[0, 0], [600, 0]],
+            (1200, 1800), "vertical_strip",
+        )
+        vertical.set_photos(paths)
+        for page in pages:
+            page.show()
+        app.processEvents()
+
+        assert grid.action_panel.x() == normal.action_panel.x()
+        assert grid.action_panel.y() == normal.action_panel.y()
+        assert grid.action_panel.width() == normal.action_panel.width()
+        assert grid.action_panel.height() == 810
+        assert normal.action_panel.height() == 700
+        assert grid.cards[0].height() > normal.cards[0].height()
+        assert grid.final_preview.geometry() == normal.final_preview.geometry()
+        assert grid.grid_scroll.verticalScrollBar().maximum() == 0
+        assert vertical.action_panel.geometry() == normal.action_panel.geometry()
+        assert vertical.cards[0].size() == normal.cards[0].size()
+        assert grid.cards[0]._source_pixmap.size() == QSize(520, 720)
+        shown = grid.cards[0].thumbnail.pixmap()
+        assert shown is not None and abs(shown.width() / shown.height() - 13 / 18) < 0.01
+        grid.resize(1440, 900)
+        app.processEvents()
+        assert grid.size() == QSize(1440, 900)
+        assert 700 < grid.action_panel.height() <= 810
+        assert grid.grid_scroll.verticalScrollBar().maximum() == 0
+        assert grid.cards[0]._source_pixmap.size() == QSize(520, 720)
+    finally:
+        for page in pages:
+            page.close()
+
+
 def test_frame_design_page_uses_cached_thumbnails_and_one_large_preview() -> None:
     app = QApplication.instance() or QApplication([])
     page = FrameDesignPage()

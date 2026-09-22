@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QScroller,
     QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -225,6 +226,7 @@ class PhotoSelectionPage(QWidget):
         self._column_count = 0
         self._preview_pixmap = QPixmap()
         self._thumbnail_slot_size: tuple[int, int] | None = None
+        self._layout_id = ""
         outer = QVBoxLayout(self)
         outer.setContentsMargins(48, 30, 48, 38)
         outer.setSpacing(20)
@@ -300,8 +302,21 @@ class PhotoSelectionPage(QWidget):
 
         action_layout.addWidget(self.selection_status)
         action_layout.addWidget(self.confirm_button)
+        self.panel_column = QVBoxLayout()
+        self.panel_column.setContentsMargins(0, 0, 0, 0)
+        self.panel_column.setSpacing(0)
+        self.panel_column.addStretch(1)
+        self.panel_column.addWidget(self.action_panel)
+        self._panel_bottom_gap = QSpacerItem(
+            0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
+        )
+        self.panel_column.addItem(self._panel_bottom_gap)
+        self._panel_bottom_stretch = QSpacerItem(
+            0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
+        )
+        self.panel_column.addItem(self._panel_bottom_stretch)
         content.addLayout(preview_panel, 35)
-        content.addWidget(self.action_panel, 65, Qt.AlignmentFlag.AlignVCenter)
+        content.addLayout(self.panel_column, 65)
 
         outer.addWidget(title)
         outer.addLayout(content, 1)
@@ -312,7 +327,6 @@ class PhotoSelectionPage(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self.model = PhotoSelection(paths, required_count)
-        self.action_panel.setMinimumHeight(700 if 4 <= len(paths) <= 8 else 620)
         self.grid_scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
             if len(paths) == 4
@@ -326,6 +340,7 @@ class PhotoSelectionPage(QWidget):
             )
             card.clicked.connect(self.select_index)
             self.cards.append(card)
+        self._update_panel_layout()
         self._reflow_cards()
         self.set_busy(False)
         self._refresh_selection()
@@ -371,6 +386,26 @@ class PhotoSelectionPage(QWidget):
             canvas_size,
         )
         self.cut_guide_label.setVisible(layout_id == "vertical_strip")
+        self._layout_id = layout_id
+        self._update_panel_layout()
+
+    def _update_panel_layout(self) -> None:
+        enlarge_grid = self._layout_id == "grid_2x2" and 4 <= len(self.cards) <= 8
+        self.action_panel.setMinimumHeight(
+            700 if 4 <= len(self.cards) <= 8 else 620
+        )
+        self._panel_bottom_gap.changeSize(
+            0, 30 if enlarge_grid else 0,
+            QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed,
+        )
+        self._panel_bottom_stretch.changeSize(
+            0, 0, QSizePolicy.Policy.Minimum,
+            QSizePolicy.Policy.Fixed if enlarge_grid else QSizePolicy.Policy.Expanding,
+        )
+        self.panel_column.setStretch(0, 0 if enlarge_grid else 1)
+        self.panel_column.setStretch(1, 1 if enlarge_grid else 0)
+        self.panel_column.setStretch(3, 0 if enlarge_grid else 1)
+        self.panel_column.invalidate()
 
     def deselect_preview_slot(self, order: int) -> None:
         if self.model is None or not self.grid_host.isEnabled():
@@ -404,7 +439,8 @@ class PhotoSelectionPage(QWidget):
         self.cards = []
         self._column_count = 0
         self._thumbnail_slot_size = None
-        self.action_panel.setMinimumHeight(620)
+        self._layout_id = ""
+        self._update_panel_layout()
         self.grid_scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
