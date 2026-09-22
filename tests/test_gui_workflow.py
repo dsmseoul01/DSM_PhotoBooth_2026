@@ -227,6 +227,27 @@ def test_shooting_page_labels_capture_progress() -> None:
     assert page.countdown.text() == "5"
 
 
+@pytest.mark.parametrize("width,height", [(1920, 1080), (1280, 720), (1000, 700)])
+def test_shooting_live_view_stays_centered_at_different_window_sizes(
+    width: int, height: int
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    page = ShootingPage()
+    page.resize(width, height)
+    page.show()
+    app.processEvents()
+
+    preview_center = page.preview.preview.mapTo(
+        page, page.preview.preview.rect().center()
+    ).x()
+    message_center = page.message.mapTo(page, page.message.rect().center()).x()
+    assert abs(preview_center - page.rect().center().x()) <= 1
+    assert abs(message_center - page.rect().center().x()) <= 1
+    assert page.progress.text() == "1 / 4"
+    assert page.countdown.text() == "8"
+    page.close()
+
+
 def test_waiting_page_uses_full_screen_start_without_primary_button() -> None:
     app = QApplication.instance() or QApplication([])
     page = WaitingPage()
