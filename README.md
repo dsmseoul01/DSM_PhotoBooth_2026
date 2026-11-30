@@ -18,6 +18,24 @@ python main.py
 
 기본 설정은 창 모드입니다. 관리자 화면의 `전체화면 모드` 또는 `F11`로 전체화면을 전환할 수 있으며, 마지막 상태는 다음 실행에도 유지됩니다. 전체화면에서 `Esc`를 누르면 창 모드로 전환됩니다.
 
+## 다른 교회·단체에서 사용하기
+
+이 프로그램은 DSM 행사용으로 만들었지만 다른 교회·단체에서도 자유롭게 사용할 수 있습니다([MIT 라이선스](LICENSE)). 처음 받으셨다면 행사 전에 아래 항목을 꼭 확인하세요.
+
+1. **QR 사진 받기 끄기(또는 직접 서버 준비)**
+   `config/config.json`의 `qr_upload_endpoint`는 DSM 서버 주소이므로 그대로 쓸 수 없습니다. 아래처럼 바꾸면 QR 기능만 꺼지고 촬영·인쇄는 정상 동작합니다.
+   ```json
+   "qr_upload_enabled": false,
+   "qr_upload_endpoint": "",
+   ```
+   QR 기능이 필요하면 [docs/qr_photo_server.md](docs/qr_photo_server.md)를 따라 직접 Supabase 프로젝트를 만들고, 그 주소를 `qr_upload_endpoint`에 넣은 뒤 기기 키를 `PHOTOBOOTH_DEVICE_KEY` 환경변수로 설정하세요.
+2. **관리자 PIN 바꾸기**
+   `config/config.json`의 `admin_pin` 초기값은 `1234`입니다. 행사 전에 다른 숫자로 바꾸세요. 관리자 화면은 PIN 입력 후 들어갈 수 있습니다.
+3. **프레임 디자인 교체**
+   `assets/frames/grid_2x2/`(2×2 4컷)와 `assets/frames/vertical_strip/`(세로 4컷)에 들어 있는 DSM 프레임을 지우고, 우리 교회 프레임 PNG(1200×1800, 사진 칸은 투명)를 넣으면 앱이 자동으로 인식합니다. 규격은 아래 [주요 설정](#주요-설정)과 `assets/layout_previews/`의 템플릿 이미지를 참고하세요.
+4. **장비 확인**
+   기본값은 장비 없이 동작하는 `mock` 모드입니다. 실제 촬영은 Windows + digiCamControl + Canon EOS 80D, 실제 인쇄는 Canon SELPHY CP1500 기준으로 검증했습니다. 다른 카메라·프린터는 digiCamControl/Windows 드라이버 지원 여부를 먼저 확인하고, 행사 전 반드시 실제 촬영·인쇄 테스트를 해주세요. 실제 장치 연결 방법은 [다음 단계: 실제 장치](#다음-단계-실제-장치)를 참고하세요.
+
 ## 현재 동작
 
 1. 실행 시 선택한 mock/real 카메라 상태를 확인합니다. real 모드는 별도 작업 스레드에서 가벼운 연결·유휴 상태 확인을 마쳐야 `카메라 · 연결됨`이 되고 촬영을 시작할 수 있습니다.
