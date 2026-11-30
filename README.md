@@ -6,6 +6,25 @@ Windows 11 행사장에서 오프라인으로 실행하는 DSM 셀프 포토부�
 
 ## 설치와 실행
 
+설치 방법은 세 가지입니다. 개발 경험이 없다면 **방법 1**을 추천합니다.
+
+### 방법 1. EXE 내려받기 (Python 설치 필요 없음)
+
+1. GitHub 저장소 오른쪽의 **Releases**에서 최신 버전의 `DSMPhotoBooth-windows.zip`을 내려받습니다.
+2. 압축을 원하는 폴더에 풉니다. 한글·공백이 없는 경로(예: `C:\PhotoBooth`)를 권장합니다.
+3. `DSMPhotoBooth` 폴더 안의 `DSMPhotoBooth.exe`를 실행합니다. Windows가 "PC 보호" 경고를 띄우면 **추가 정보 → 실행**을 누릅니다.
+
+설정(`config/config.json`)과 프레임(`assets/frames/`)은 EXE 옆 폴더에 있어서 바로 고칠 수 있고, 촬영 결과는 `sessions/`, 로그는 `logs/`에 생깁니다. 배포용 EXE는 QR 사진 받기가 꺼진 상태로 들어 있습니다.
+
+### 방법 2. 더블클릭 설치 (Python 필요)
+
+1. [python.org](https://www.python.org/downloads/)에서 Python 3.12(64비트)를 설치합니다. 첫 화면에서 **Add python.exe to PATH**를 꼭 체크하세요.
+2. 저장소를 내려받아(초록색 **Code → Download ZIP**) 압축을 풉니다.
+3. `설치.bat`을 더블클릭합니다. 처음 한 번만 하면 되고, 인터넷 연결이 필요합니다.
+4. 이후에는 `실행.bat`을 더블클릭해서 실행합니다.
+
+### 방법 3. 직접 설치 (개발자용)
+
 Python 3.12(64비트)와 VS Code를 권장합니다. PowerShell에서 프로젝트 폴더로 이동한 뒤 실행합니다.
 
 ```powershell
@@ -22,7 +41,7 @@ python main.py
 
 이 프로그램은 DSM 행사용으로 만들었지만 다른 교회·단체에서도 자유롭게 사용할 수 있습니다([MIT 라이선스](LICENSE)). 처음 받으셨다면 행사 전에 아래 항목을 꼭 확인하세요.
 
-1. **QR 사진 받기 끄기(또는 직접 서버 준비)**
+1. **QR 사진 받기 끄기(또는 직접 서버 준비)** — Releases의 EXE는 이미 꺼져 있습니다.
    `config/config.json`의 `qr_upload_endpoint`는 DSM 서버 주소이므로 그대로 쓸 수 없습니다. 아래처럼 바꾸면 QR 기능만 꺼지고 촬영·인쇄는 정상 동작합니다.
    ```json
    "qr_upload_enabled": false,
@@ -235,16 +254,23 @@ pytest -q
 
 기기 인증키는 앱 실행 계정의 환경변수로만 설정하고 `config/config.json` 또는 저장소에 넣지 마세요. 서버의 service-role key와는 별개의 기기 키를 사용합니다. 키가 없으면 QR 기능만 사용할 수 없으며 촬영과 인쇄는 정상 동작합니다. 네트워크 요청은 8초 제한이며, 늦게 도착한 이전 세션의 응답은 현재 결과 화면에 표시하지 않습니다. 테스트 의존성은 `pip install -r requirements.txt`로 설치합니다. 기존 연락처 SQLite 파일은 삭제하지 않지만 결과 화면에서는 새 연락처를 수집하지 않습니다.
 
-## EXE 빌드(하드웨어 연동 후 최종 확정)
+## EXE 빌드
 
-PyInstaller가 requirements에 포함되어 있어 기본 빌드는 다음처럼 시작할 수 있습니다.
+`v`로 시작하는 태그(예: `v1.0.0`)를 push하면 GitHub Actions(`.github/workflows/build-exe.yml`)가 Windows에서 테스트를 돌리고, EXE를 빌드해 실행 확인까지 한 뒤 `DSMPhotoBooth-windows.zip`을 Releases에 올립니다. 태그 없이 **Actions → Build Windows EXE → Run workflow**로 실행하면 같은 zip을 Artifacts로 받을 수 있습니다.
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+로컬에서 직접 빌드할 때는 아래 명령 후 `config`, `assets`, `test_images` 폴더를 `dist/DSMPhotoBooth/` 안에 복사합니다. EXE는 자기 옆 폴더의 `config/`와 `assets/`를 읽습니다.
 
 ```powershell
 pyinstaller --noconfirm --windowed --name DSMPhotoBooth `
-  --add-data "config;config" --add-data "assets;assets" main.py
+  --icon assets/icons/DSM_logo_multisize.ico main.py
 ```
 
-현재는 Python 실행판을 우선 검증합니다. 최종 exe에는 config/assets를 실행 파일 외부에서 교체할 수 있게 배치하고, digiCamControl/프린터 드라이버는 별도 설치 항목으로 문서화해야 합니다.
+digiCamControl과 프린터 드라이버는 EXE에 포함되지 않으므로 실제 장치를 쓰려면 별도로 설치해야 합니다.
 
 ## 행사 당일 체크 순서(현재/향후 공통)
 

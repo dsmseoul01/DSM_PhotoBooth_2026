@@ -6,9 +6,11 @@ from pathlib import Path
 
 from PySide6.QtGui import QFontDatabase
 
+from core.paths import app_root
+
 
 ALLURA_FONT_PATH = (
-    Path(__file__).resolve().parents[1] / "assets" / "fonts" / "Allura-Regular.ttf"
+    app_root() / "assets" / "fonts" / "Allura-Regular.ttf"
 )
 
 

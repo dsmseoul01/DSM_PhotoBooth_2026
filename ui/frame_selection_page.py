@@ -13,9 +13,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.paths import app_root
+
 
 LAYOUT_PREVIEW_DIRECTORY = (
-    Path(__file__).resolve().parents[1] / "assets" / "layout_previews"
+    app_root() / "assets" / "layout_previews"
 )
 LAYOUT_PREVIEW_FILES = {
     "grid_2x2": LAYOUT_PREVIEW_DIRECTORY / "grid_2x2.png",

@@ -1,0 +1,84 @@
+name: Build Windows EXE
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+      - name: Build EXE
+        run: >
+          pyinstaller --noconfirm --windowed --name DSMPhotoBooth
+          --icon assets/icons/DSM_logo_multisize.ico main.py
+
+      - name: Copy config and assets next to the EXE
+        shell: python
+        run: |
+          import json, shutil
+          from pathlib import Path
+          out = Path("dist/DSMPhotoBooth")
+          for folder in ["config", "assets", "test_images", "docs"]:
+              shutil.copytree(folder, out / folder, dirs_exist_ok=True)
+          (out / "config" / "operator_settings.json").unlink(missing_ok=True)
+          (out / "sessions").mkdir(exist_ok=True)
+          # Public build: QR upload off by default (the endpoint is DSM's own server).
+          cfg_path = out / "config" / "config.json"
+          cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+          cfg["qr_upload_enabled"] = False
+          cfg["qr_upload_endpoint"] = ""
+          cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+          shutil.copy("README.md", out / "README.md")
+          shutil.copy("LICENSE", out / "LICENSE.txt")
+
+      - name: Smoke test (start the EXE and check it stays up)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath "dist/DSMPhotoBooth/DSMPhotoBooth.exe" -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { Write-Error "EXE exited early with code $($p.ExitCode)"; exit 1 }
+          Stop-Process -Id $p.Id -Force
+          Start-Sleep -Seconds 3
+          $logs = Get-ChildItem "dist/DSMPhotoBooth/logs" -ErrorAction SilentlyContinue
+          if (-not $logs) { Write-Error "No log file was created next to the EXE"; exit 1 }
+          Remove-Item -Recurse -Force "dist/DSMPhotoBooth/logs"
+          Get-ChildItem "dist/DSMPhotoBooth/sessions" | Remove-Item -Recurse -Force
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/DSMPhotoBooth -DestinationPath DSMPhotoBooth-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DSMPhotoBooth-windows
+          path: DSMPhotoBooth-windows.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: DSMPhotoBooth-windows.zip
+          generate_release_notes: true

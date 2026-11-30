@@ -5,9 +5,11 @@ from pathlib import Path
 
 from PySide6.QtGui import QIcon
 
+from core.paths import app_root
+
 
 APP_ICON_PATH = (
-    Path(__file__).resolve().parents[1]
+    app_root()
     / "assets"
     / "icons"
     / "DSM_logo_multisize.ico"

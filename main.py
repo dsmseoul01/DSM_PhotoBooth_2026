@@ -7,13 +7,14 @@ from PySide6.QtWidgets import QApplication
 
 from core.config import load_config
 from core.logging_setup import setup_logging
+from core.paths import app_root
 from ui.app_icon import load_app_icon
 from ui.main_window import MainWindow
 from ui.dialogs import show_user_warning
 
 
 def main() -> int:
-    project_root = Path(__file__).resolve().parent
+    project_root = app_root()
     app = QApplication(sys.argv)
     app.setApplicationName("DSM Photo Booth")
     app.setStyle("Fusion")
