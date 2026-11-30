@@ -9,6 +9,9 @@ from core.frame_catalog import discover_frames
 from core.operator_settings import OperatorSettings, OperatorSettingsStore
 
 
+DEFAULT_SLOT_ASPECT_TOLERANCE = 0.08
+
+
 @dataclass(frozen=True)
 class AppConfig:
     project_root: Path
@@ -90,10 +93,61 @@ class AppConfig:
                 return frame
         raise ValueError(f"지원하지 않는 프레임입니다: {layout_id}/{frame_id}")
 
+    def photo_slots_for(
+        self, layout_id: str, frame_id: str | None = None
+    ) -> list[list[int]]:
+        layout = self.layout_for(layout_id)
+        if frame_id:
+            frame = self.frame_for(layout_id, frame_id)
+            if "photo_slots" in frame:
+                return [list(slot) for slot in frame["photo_slots"]]
+        return [list(slot) for slot in layout.get("photo_slots", [])]
+
 
 def _resolve(root: Path, value: str) -> Path:
     path = Path(value)
     return path if path.is_absolute() else root / path
+
+
+def _normalize_photo_slots(
+    raw_slots: Any,
+    *,
+    owner: str,
+    photo_count: int,
+    canvas_size: tuple[int, int],
+    copy_offsets: list[list[int]],
+    reference_aspect: float | None = None,
+    aspect_tolerance: float = DEFAULT_SLOT_ASPECT_TOLERANCE,
+) -> list[list[int]]:
+    if not isinstance(raw_slots, list) or len(raw_slots) != photo_count:
+        raise ValueError(f"{owner}의 photo_slots 개수는 photo_count와 같아야 합니다.")
+    slots: list[list[int]] = []
+    for raw_slot in raw_slots:
+        if not isinstance(raw_slot, (list, tuple)) or len(raw_slot) != 4:
+            raise ValueError(
+                f"{owner}의 photo_slots 항목은 [x, y, width, height]여야 합니다."
+            )
+        slot = [int(value) for value in raw_slot]
+        x, y, slot_width, slot_height = slot
+        if x < 0 or y < 0 or slot_width < 1 or slot_height < 1:
+            raise ValueError(f"{owner}의 사진 배치 좌표가 올바르지 않습니다.")
+        if reference_aspect is not None:
+            deviation = abs((slot_width / slot_height) / reference_aspect - 1)
+            if deviation > aspect_tolerance:
+                raise ValueError(
+                    f"{owner}의 사진 비율이 기본 레이아웃에서 "
+                    f"{deviation:.1%} 벗어났습니다 (허용 {aspect_tolerance:.0%})."
+                )
+        for offset_x, offset_y in copy_offsets:
+            if (
+                x + offset_x < 0
+                or y + offset_y < 0
+                or x + offset_x + slot_width > canvas_size[0]
+                or y + offset_y + slot_height > canvas_size[1]
+            ):
+                raise ValueError(f"{owner}의 사진 배치 영역이 캔버스를 벗어납니다.")
+        slots.append(slot)
+    return slots
 
 
 def load_config(
@@ -170,10 +224,30 @@ def load_config(
         raise ValueError("default_layout_id가 layouts에 존재하지 않습니다.")
     frame_scan_warnings: list[str] = []
     for layout_id, layout in layouts.items():
-        if len(layout.get("photo_slots", [])) != photo_count:
+        copy_offsets = [
+            [int(value) for value in raw_offset]
+            for raw_offset in layout.get("copy_offsets", [[0, 0]])
+        ]
+        if not copy_offsets or any(len(offset) != 2 for offset in copy_offsets):
+            raise ValueError(f"{layout_id}의 copy_offsets가 올바르지 않습니다.")
+        layout["copy_offsets"] = copy_offsets
+        layout["photo_slots"] = _normalize_photo_slots(
+            layout.get("photo_slots", []),
+            owner=layout_id,
+            photo_count=photo_count,
+            canvas_size=(width, height),
+            copy_offsets=copy_offsets,
+        )
+        base_width, base_height = layout["photo_slots"][0][2:]
+        base_aspect = base_width / base_height
+        aspect_tolerance = float(
+            layout.get("slot_aspect_tolerance", DEFAULT_SLOT_ASPECT_TOLERANCE)
+        )
+        if not 0 <= aspect_tolerance <= 0.25:
             raise ValueError(
-                f"{layout_id}의 photo_slots 개수는 photo_count와 같아야 합니다."
+                f"{layout_id}의 slot_aspect_tolerance는 0~0.25여야 합니다."
             )
+        layout["slot_aspect_tolerance"] = aspect_tolerance
         normalized_frames: list[dict[str, Any]] = []
         frame_ids: set[str] = set()
         for raw_frame in layout.get("frames", []):
@@ -185,6 +259,16 @@ def load_config(
             frame["id"] = frame_id
             frame.pop("display_name", None)
             frame["path"] = _resolve(root, str(frame.get("path", "")))
+            if "photo_slots" in frame:
+                frame["photo_slots"] = _normalize_photo_slots(
+                    frame["photo_slots"],
+                    owner=f"{layout_id}/{frame_id}",
+                    photo_count=photo_count,
+                    canvas_size=(width, height),
+                    copy_offsets=copy_offsets,
+                    reference_aspect=base_aspect,
+                    aspect_tolerance=aspect_tolerance,
+                )
             normalized_frames.append(frame)
         frame_directory = _resolve(
             root,
@@ -200,7 +284,7 @@ def load_config(
             normalized_frames,
             (width, height),
             list(layout.get("photo_slots", [])),
-            list(layout.get("copy_offsets", [[0, 0]])),
+            copy_offsets,
         )
         layout["frames"] = discovered_frames
         frame_scan_warnings.extend(f"{layout_id}: {message}" for message in warnings)

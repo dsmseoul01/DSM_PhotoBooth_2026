@@ -117,3 +117,31 @@ def test_frames_follow_numbered_filenames_even_when_config_order_differs(
     assert frames[0]["id"] == "configured_shepherd"
     assert "display_name" not in frames[0]
     assert frames[-1]["id"] == "configured_pink"
+
+
+def test_configured_frame_uses_and_preserves_its_own_photo_slots(
+    tmp_path: Path,
+) -> None:
+    frame_directory = tmp_path / "frames"
+    frame_directory.mkdir()
+    path = frame_directory / "custom.png"
+    image = Image.new("RGBA", (400, 400), (20, 20, 20, 255))
+    image.putalpha(255)
+    alpha = image.getchannel("A")
+    ImageDraw.Draw(alpha).rectangle((200, 20, 299, 119), fill=0)
+    image.putalpha(alpha)
+    alpha.close()
+    image.save(path)
+    image.close()
+
+    custom_slots = [[200, 20, 100, 100]]
+    frames, warnings = discover_frames(
+        frame_directory,
+        [{"id": "custom", "path": path, "photo_slots": custom_slots}],
+        (400, 400),
+        [[20, 20, 100, 100]],
+        [[0, 0]],
+    )
+
+    assert warnings == []
+    assert frames[0]["photo_slots"] == custom_slots

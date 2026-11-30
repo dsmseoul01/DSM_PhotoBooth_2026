@@ -185,6 +185,11 @@ class PhotoComposer:
     ) -> Image.Image:
         """Render a frame-only thumbnail with fixed neutral photo placeholders."""
         _, layout = self._layout(layout_id)
+        definition = self._frame_definition(layout, frame_id)
+        slot_owner = (
+            definition if definition and "photo_slots" in definition else layout
+        )
+        slots = self._slots(slot_owner)
         if preview_size[0] < 1 or preview_size[1] < 1:
             raise CompositionError("미리보기 크기가 올바르지 않습니다.")
         canvas = Image.new(
@@ -193,8 +198,8 @@ class PhotoComposer:
         scale_x = preview_size[0] / self.canvas_size[0]
         scale_y = preview_size[1] / self.canvas_size[1]
         draw = ImageDraw.Draw(canvas)
-        for offset_x, offset_y in self._copy_offsets(layout):
-            for x, y, width, height in self._slots(layout):
+        for offset_x, offset_y in self._copy_offsets(layout, slots):
+            for x, y, width, height in slots:
                 draw.rectangle(
                     (
                         round((x + offset_x) * scale_x),
@@ -250,7 +255,16 @@ class PhotoComposer:
         preview_cache_session_id: str | None = None,
     ) -> Image.Image:
         _, layout = self._layout(layout_id)
-        slots = self._slots(layout)
+        definition = (
+            self._frame_definition(layout, frame_id)
+            if apply_decorative_frame
+            else None
+        )
+        slot_owner = (
+            definition if definition and "photo_slots" in definition else layout
+        )
+        slots = self._slots(slot_owner)
+        copy_offsets = self._copy_offsets(layout, slots)
         if len(source_paths) > len(slots) or (
             not allow_partial and len(source_paths) != len(slots)
         ):
@@ -286,7 +300,7 @@ class PhotoComposer:
             scale_x = render_size[0] / self.canvas_size[0]
             scale_y = render_size[1] / self.canvas_size[1]
             for copy_index, (offset_x, offset_y) in enumerate(
-                self._copy_offsets(layout)
+                copy_offsets
             ):
                 for index, rectangle in enumerate(slots):
                     if index >= len(source_paths):
@@ -333,7 +347,7 @@ class PhotoComposer:
             else:
                 self._draw_neutral_layout(canvas, layout, render_size)
             if not frame_applied and render_size == self.canvas_size:
-                for offset_x, offset_y in self._copy_offsets(layout):
+                for offset_x, offset_y in copy_offsets:
                     self._draw_footer(canvas, layout, offset_x, offset_y)
             return canvas
         except CompositionError:
@@ -535,11 +549,15 @@ class PhotoComposer:
             raise CompositionError("config.json에 photo_slots가 필요합니다.")
         return slots
 
-    def _copy_offsets(self, layout: dict[str, Any]) -> list[tuple[int, int]]:
+    def _copy_offsets(
+        self,
+        layout: dict[str, Any],
+        slots: list[tuple[int, int, int, int]] | None = None,
+    ) -> list[tuple[int, int]]:
         raw_offsets = layout.get("copy_offsets", [[0, 0]])
         offsets: list[tuple[int, int]] = []
         canvas_width, canvas_height = self.canvas_size
-        slots = self._slots(layout)
+        slots = slots or self._slots(layout)
         for raw in raw_offsets:
             if len(raw) != 2:
                 raise CompositionError("copy_offsets의 각 항목은 [x, y]여야 합니다.")

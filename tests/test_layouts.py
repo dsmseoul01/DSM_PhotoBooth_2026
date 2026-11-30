@@ -102,3 +102,35 @@ def test_result_jpeg_keeps_source_left_right_orientation(tmp_path: Path) -> None
             right = result.getpixel((x + width * 7 // 8, y + height // 2))
             assert left[0] > left[2]
             assert right[2] > right[0]
+
+
+def test_frame_specific_slots_are_used_for_final_composition(tmp_path: Path) -> None:
+    frame_path = tmp_path / "custom.png"
+    Image.new("RGBA", (400, 400), (0, 0, 0, 0)).save(frame_path)
+    default_slots = [
+        [10, 10, 80, 100], [100, 10, 80, 100],
+        [10, 120, 80, 100], [100, 120, 80, 100],
+    ]
+    custom_slots = [
+        [210, 10, 80, 100], [300, 10, 80, 100],
+        [210, 120, 80, 100], [300, 120, 80, 100],
+    ]
+    layout = {
+        "photo_slots": default_slots,
+        "copy_offsets": [[0, 0]],
+        "default_frame_id": "custom",
+        "frames": [{
+            "id": "custom", "path": frame_path, "photo_slots": custom_slots
+        }],
+    }
+    source = tmp_path / "red.jpg"
+    Image.new("RGB", (800, 1000), "red").save(source)
+    composer = PhotoComposer((400, 400), 300, 95, {"grid": layout}, tmp_path / "none")
+
+    output = composer.compose([source] * 4, tmp_path / "result.jpg", "grid", "custom")
+
+    with Image.open(output) as result:
+        custom_pixel = result.getpixel((250, 50))
+        default_pixel = result.getpixel((50, 50))
+        assert custom_pixel[0] > 200 and custom_pixel[1] < 40
+        assert all(channel > 240 for channel in default_pixel)

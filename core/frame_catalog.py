@@ -40,24 +40,23 @@ def discover_frames(
     frames: list[dict[str, Any]] = []
     frame_ids: set[str] = set()
     for path in candidates:
+        configured = configured_by_path.get(path.resolve(), {})
+        frame_photo_slots = list(configured.get("photo_slots", photo_slots))
         problem = _validate_frame(
-            path, canvas_size, photo_slots, copy_offsets
+            path, canvas_size, frame_photo_slots, copy_offsets
         )
         if problem:
             warnings.append(f"프레임 건너뜀 ({path.name}): {problem}")
             continue
-        configured = configured_by_path.get(path.resolve(), {})
         frame_id = str(configured.get("id", path.stem)).strip() or path.stem
         if frame_id in frame_ids:
             warnings.append(f"프레임 건너뜀 ({path.name}): id 중복 ({frame_id})")
             continue
         frame_ids.add(frame_id)
-        frames.append(
-            {
-                "id": frame_id,
-                "path": path.resolve(),
-            }
-        )
+        frame = {"id": frame_id, "path": path.resolve()}
+        if "photo_slots" in configured:
+            frame["photo_slots"] = frame_photo_slots
+        frames.append(frame)
     return frames, warnings
 
 

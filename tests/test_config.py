@@ -115,3 +115,51 @@ def test_printer_mode_loads_independently_of_project_operating_config(
         )
         config = load_config(path, tmp_path, load_operator_settings=False)
         assert config.printer_mode == printer_mode
+
+
+def test_frame_specific_slots_accept_similar_ratio_and_reject_different_group(
+    tmp_path: Path,
+) -> None:
+    frame_directory = tmp_path / "frames" / "grid"
+    frame_directory.mkdir(parents=True)
+    frame_path = frame_directory / "custom.png"
+    Image = pytest.importorskip("PIL.Image")
+    Image.new("RGBA", (1200, 1800), (0, 0, 0, 0)).save(frame_path)
+    base = {
+        "photo_count": 4,
+        "output_width": 1200,
+        "output_height": 1800,
+        "default_layout_id": "grid",
+        "layouts": {
+            "grid": {
+                "frame_directory": str(frame_directory),
+                "copy_offsets": [[0, 0]],
+                "photo_slots": [
+                    [60, 80, 520, 720], [620, 80, 520, 720],
+                    [60, 840, 520, 720], [620, 840, 520, 720],
+                ],
+                "frames": [{
+                    "id": "custom",
+                    "path": str(frame_path),
+                    "photo_slots": [
+                        [70, 90, 500, 700], [630, 90, 500, 700],
+                        [70, 850, 500, 700], [630, 850, 500, 700],
+                    ],
+                }],
+            }
+        },
+    }
+    path = tmp_path / "custom-slots.json"
+    path.write_text(json.dumps(base), encoding="utf-8")
+
+    config = load_config(path, tmp_path, load_operator_settings=False)
+    assert config.photo_slots_for("grid", "custom")[0] == [70, 90, 500, 700]
+    assert config.layout_for("grid")["slot_aspect_tolerance"] == 0.08
+
+    base["layouts"]["grid"]["frames"][0]["photo_slots"] = [
+        [70, 90, 500, 500], [630, 90, 500, 500],
+        [70, 850, 500, 500], [630, 850, 500, 500],
+    ]
+    path.write_text(json.dumps(base), encoding="utf-8")
+    with pytest.raises(ValueError, match="사진 비율"):
+        load_config(path, tmp_path, load_operator_settings=False)
