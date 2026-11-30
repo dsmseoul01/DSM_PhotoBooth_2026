@@ -256,12 +256,9 @@ pytest -q
 
 ## EXE 빌드
 
-`v`로 시작하는 태그(예: `v1.0.0`)를 push하면 GitHub Actions(`.github/workflows/build-exe.yml`)가 Windows에서 테스트를 돌리고, EXE를 빌드해 실행 확인까지 한 뒤 `DSMPhotoBooth-windows.zip`을 Releases에 올립니다. 태그 없이 **Actions → Build Windows EXE → Run workflow**로 실행하면 같은 zip을 Artifacts로 받을 수 있습니다.
+`main`에 코드가 push될 때마다 GitHub Actions(`.github/workflows/build-exe.yml`)가 Windows에서 테스트를 돌리고, EXE를 빌드해 실제로 켜지는지 확인한 뒤 `DSMPhotoBooth-windows.zip`을 만듭니다. 결과는 **Actions** 탭의 해당 실행 → **Artifacts**에서 받을 수 있습니다.
 
-```powershell
-git tag v1.0.0
-git push origin v1.0.0
-```
+배포판을 올릴 때는 GitHub에서 **Releases → Draft a new release**를 누르고, 새 태그(예: `v1.0.0`)를 입력해 **Publish release**를 누르세요. 몇 분 뒤 그 릴리스에 `DSMPhotoBooth-windows.zip`이 자동으로 첨부됩니다.
 
 로컬에서 직접 빌드할 때는 아래 명령 후 `config`, `assets`, `test_images` 폴더를 `dist/DSMPhotoBooth/` 안에 복사합니다. EXE는 자기 옆 폴더의 `config/`와 `assets/`를 읽습니다.
 
